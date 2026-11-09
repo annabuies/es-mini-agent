@@ -8,7 +8,9 @@
 # Worker flag LOCAL_PREVIEW_ROOMS, set by Anna. With the flag off nothing uses the
 # relay, so installing it changes nothing for sessions.
 #
-# Run it in Terminal on the Mini, logged in as the room user, from a clone:
+# Run it in Terminal on the Mini, logged in as the room user. The one-line starter
+# (bootstrap.sh) runs it from the release's relay kit when a certificate is waiting;
+# from a clone it is:
 #   cd ~/code/es-mini-agent && /bin/bash scripts/install-preview-relay.sh
 #
 # Options:
@@ -20,6 +22,8 @@
 # Inputs (environment, optional):
 #   ES_RELAY_HOST   relay hostname   (default preview-bench1.evrybdystudios.com)
 #   ES_RELAY_ROOM   room / building  (default bench-1)
+#   ES_RELAY_SRC    folder with mediamtx.yml and com.es.preview-relay.plist
+#                   (default: relay/ next to this script's folder, i.e. the clone)
 #
 # Steps: 1 preflight  2 certificate  3 download + SHA-256  4 stage  5 backup
 #        6 install + start  7 readback (launchd, API, TLS, DNS)  8 report.
@@ -29,7 +33,7 @@ set -euo pipefail
 # shasum is Perl: an unsupported inherited locale (e.g. LANG=C.UTF-8 over SSH) makes it panic.
 export LC_ALL=C LANG=C
 
-INSTALLER_VERSION="2026.11.08-2"
+INSTALLER_VERSION="2026.11.09-1"
 RELAY_VERSION="v1.21.3"
 TAR_NAME="mediamtx_${RELAY_VERSION}_darwin_arm64.tar.gz"
 TAR_URL="https://github.com/bluenviron/mediamtx/releases/download/${RELAY_VERSION}/${TAR_NAME}"
@@ -51,8 +55,9 @@ READBACK_TIMEOUT="${ES_RELAY_READBACK_TIMEOUT:-20}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-YML_SRC="$REPO_DIR/relay/mediamtx.yml"
-PL_SRC="$REPO_DIR/relay/com.es.preview-relay.plist"
+RELAY_SRC="${ES_RELAY_SRC:-$REPO_DIR/relay}"
+YML_SRC="$RELAY_SRC/mediamtx.yml"
+PL_SRC="$RELAY_SRC/com.es.preview-relay.plist"
 APP_DIR="$HOME/Library/Application Support/es-preview-relay"
 PL="$HOME/Library/LaunchAgents/$LABEL.plist"
 INBOX="$HOME/es-preview-certs-inbox"
@@ -159,7 +164,7 @@ info "ES preview relay installer $INSTALLER_VERSION, MediaMTX $RELAY_VERSION, ro
 [[ "$HOST" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "ES_RELAY_HOST is not a hostname"
 [[ "$ROOM" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "ES_RELAY_ROOM is not a room id"
 for t in curl shasum tar openssl plutil lsof launchctl; do command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"; done
-[ -f "$YML_SRC" ] && [ -f "$PL_SRC" ] || die "run this from a clone of es-mini-agent (relay/ files not found)"
+[ -f "$YML_SRC" ] && [ -f "$PL_SRC" ] || die "relay files not found in $RELAY_SRC (run it from a clone, a release relay kit, or set ES_RELAY_SRC)"
 launchctl print "gui/$UIDN" >/dev/null 2>&1 || die "no logged-in desktop session for this user (log in on the Mini's screen, then run it in Terminal there)"
 for p in "$API_PORT" "$WEBRTC_PORT"; do
   pid="$(listen_pid "$p")"
@@ -307,6 +312,6 @@ echo "folder: $APP_DIR"
 echo "backup: ${BK:-none (first install)}"
 echo "local preview switch: unchanged (Anna turns it on)"
 echo "warnings: ${WARNINGS:-none}"
-echo "undo: /bin/bash \"$REPO_DIR/scripts/install-preview-relay.sh\" --uninstall"
+echo "undo: /bin/bash \"$SCRIPT_DIR/install-preview-relay.sh\" --uninstall"
 echo "time (UTC): $STAMP"
 echo "==========================================="

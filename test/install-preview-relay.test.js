@@ -126,8 +126,8 @@ async function sandbox(t) {
       fs.copyFileSync(c.crt, path.join(this.inbox, `${HOST}.crt`));
       fs.copyFileSync(c.key, path.join(this.inbox, `${HOST}.key`));
     },
-    run(args = [], env = {}) {
-      const r = spawnSync('/bin/bash', [SCRIPT, ...args], {
+    run(args = [], env = {}, script = SCRIPT) {
+      const r = spawnSync('/bin/bash', [script, ...args], {
         encoding: 'utf8', timeout: 60000,
         env: {
           PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin:${path.dirname(process.execPath)}`,
@@ -348,4 +348,29 @@ test('output never contains the private key', SKIP, async (t) => {
   const r = sb.run();
   for (const l of keyBody) assert.ok(!r.out.includes(l));
   assert.doesNotMatch(r.out, /PRIVATE KEY/);
+});
+
+// A3 (one-stop install): the starter runs the relay installer from a release relay kit,
+// not from a clone. ES_RELAY_SRC names the folder with the two relay files.
+test('runs outside a clone with ES_RELAY_SRC; without it the bare copy stops cleanly', SKIP, async (t) => {
+  const sb = await sandbox(t);
+  sb.putInbox();
+  const kit = path.join(sb.root, 'kit dir');
+  const files = path.join(sb.root, 'relay files');
+  fs.mkdirSync(path.join(kit, 'scripts'), { recursive: true });
+  fs.mkdirSync(files, { recursive: true });
+  const copy = path.join(kit, 'scripts', 'install-preview-relay.sh');
+  fs.copyFileSync(SCRIPT, copy);
+  for (const f of ['mediamtx.yml', 'com.es.preview-relay.plist']) {
+    fs.copyFileSync(path.join(projectDir, 'relay', f), path.join(files, f));
+  }
+  const bare = sb.run([], {}, copy);
+  assert.equal(bare.code, 1, bare.out);
+  assert.match(bare.out, /relay files not found in .*kit dir\/relay/);
+  assert.ok(!fs.existsSync(sb.plist), 'nothing installed');
+  const r = sb.run([], { ES_RELAY_SRC: files }, copy);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /result: SUCCESS/);
+  assert.ok(r.out.includes(`undo: /bin/bash "${path.join(kit, 'scripts')}/install-preview-relay.sh" --uninstall`));
+  assert.match(fs.readFileSync(path.join(sb.appDir, 'mediamtx.yml'), 'utf8'), /^paths:\n {2}bench-1:/m);
 });
