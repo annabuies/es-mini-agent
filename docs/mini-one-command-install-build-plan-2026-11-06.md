@@ -1,3 +1,5 @@
+> **2026-11-09:** next step is the one-line install (curl | bash, setup codes, bundled relay). Plan: [mini-one-stop-install-build-plan-2026-11-09.md](mini-one-stop-install-build-plan-2026-11-09.md).
+
 # ES Mac mini: one-command install/update + new-property SOP (build plan, 2026-11-06)
 
 This is the context and plan for the session that builds the one-command Mac mini installer, the new-property onboarding SOP, and Robbie's update instructions. Read it top to bottom before touching anything. The jump-start prompt is at the end.
