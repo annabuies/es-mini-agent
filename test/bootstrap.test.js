@@ -273,7 +273,7 @@ test('a wrong install.sh hash stops before any code is used or anything is insta
 test('new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone', SKIP, (t) => {
   const sb = sandbox(t);
   // code prompted (bare --code), then OBS password, PTZ user, PTZ password, strip: yes + 3
-  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\nyes\nhttp://192.168.1.40\nadmin\n${TYPED.stripPass}\n`;
+  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\nyes\nhttp://192.168.1.40\nadmin\n${TYPED.stripPass}\n`;
   const r = sb.run(['--code'], answers);
   assert.equal(r.code, 0, r.out);
   // the code went to the endpoint in the body, normalised, never on a command line
@@ -309,7 +309,7 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
 
 test('hidden input: echo is off for every password and back on after; plain answers are not hidden', SKIP, (t) => {
   const sb = sandbox(t);
-  const r = sb.run(['--code', CODE], `${TYPED.obs}\nadmin\n${TYPED.ptzPass}\n\n`);
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\nadmin\n${TYPED.ptzPass}\n\n`);
   assert.equal(r.code, 0, r.out);
   // OBS password, PTZ password: two hidden reads, each restored
   assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo', 'stty -echo', 'stty echo']);
@@ -318,10 +318,10 @@ test('hidden input: echo is off for every password and back on after; plain answ
 
 test('empty answers leave optional keys out; the power strip is skipped by default', SKIP, (t) => {
   const sb = sandbox(t);
-  const r = sb.run(['--code', CODE], '\n\n\n');
+  const r = sb.run(['--code', CODE], '\n\n\n\n');
   assert.equal(r.code, 0, r.out);
   const keys = sb.read('cfg-content').trim().split('\n').map((l) => l.split('=')[0]);
-  assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
+  assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_RECORD_DIR', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
     'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
   assert.match(r.out, /room values typed \(names only\): none/);
   // PTZ password is only asked when a PTZ user was given: only the OBS read was hidden
@@ -527,4 +527,17 @@ test('bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reje
   const mods = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
   assert.ok(!mods.includes('bootstrap.sh'));
   assert.ok(mods.every((m) => m.endsWith('.js')), 'every module is a .js file');
+});
+
+test('OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins', SKIP, (t) => {
+  let sb = sandbox(t);
+  // OBS dir (Return), OBS password (skip), PTZ user (skip), strip (skip)
+  let r = sb.run(['--code', CODE], '\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes(`OBS_RECORD_DIR=${sb.home}/es-mini-recordings\n`), sb.read('cfg-content'));
+  sb = sandbox(t);
+  r = sb.run(['--code', CODE], '/Volumes/Rec/obs\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes('OBS_RECORD_DIR=/Volumes/Rec/obs\n'));
+  assert.match(r.out, /room values typed \(names only\): OBS_RECORD_DIR/);
 });

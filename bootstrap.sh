@@ -13,7 +13,8 @@
 #   1. preflight   macOS, Apple silicon, not sudo, a terminal to answer in
 #   2. installer   downloads install.sh from this release and checks its SHA-256
 #   3. setup code  (new Mini only) trades the code once for the room's settings over HTTPS
-#   4. questions   (new Mini only) asks for the passwords that only exist in the room
+#   4. questions   (new Mini only) asks for the OBS folder and the passwords that only
+#                  exist in the room
 #   5. install     runs install.sh (pinned release, backup, readback, automatic rollback)
 #   6. relay       installs the preview relay when its certificate is waiting
 #   7. report      one summary at the end
@@ -226,8 +227,8 @@ main() {
     ok "setup code accepted: building $BUILDING, $n settings (names: $(cut -d= -f1 "$CFG" | tr '\n' ' '))"
 
     # ---------- 4. room-local passwords (new Mini, hidden input) ----------
-    ask_line() {   # ask_line <KEY> <prompt> <hidden 0|1>; empty answer = key left out
-      local key="$1" prompt="$2" hide="$3" ans=""
+    ask_line() {   # ask_line <KEY> <prompt> <hidden 0|1> [default]; empty answer = default, or key left out
+      local key="$1" prompt="$2" hide="$3" def="${4:-}" ans=""
       grep "^$key=" "$CFG" >/dev/null && return 0
       printf '%s%s%s ' "$BOLD" "$prompt" "$RST" >&2
       if [ "$hide" = 1 ]; then stty -echo < "$TTY_IN" 2>/dev/null || true; HIDDEN=1; fi
@@ -237,10 +238,14 @@ main() {
       if [ -n "$ans" ]; then
         printf '%s=%s\n' "$key" "$ans" >> "$CFG"
         ASKED="$ASKED $key"
+      elif [ -n "$def" ]; then
+        printf '%s=%s\n' "$key" "$def" >> "$CFG"
       fi
       ans=""
     }
-    printf '\n%sRoom passwords.%s They stay on this Mini. Typing is hidden for passwords. Press Return to skip one.\n' "$BOLD" "$RST" >&2
+    printf '\n%sRoom settings.%s They stay on this Mini. Typing is hidden for passwords. Press Return to skip one.\n' "$BOLD" "$RST" >&2
+    # Where OBS Source Record writes its per-camera folders (SETUP-MAC-MINI.md); not secret.
+    ask_line OBS_RECORD_DIR "Folder OBS records into (Return = $HOME/es-mini-recordings):" 0 "$HOME/es-mini-recordings"
     ask_line OBS_WS_PASSWORD "OBS WebSocket password (OBS > Tools > WebSocket Server Settings):" 1
     ask_line PTZ_HTTP_USER "Camera web login user name (often admin):" 0
     if grep '^PTZ_HTTP_USER=' "$CFG" >/dev/null; then ask_line PTZ_HTTP_PASS "Camera web login password:" 1; fi
