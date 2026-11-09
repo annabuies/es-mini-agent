@@ -48,6 +48,10 @@ BOOT_REPO_URL="https://github.com/annabuies/es-mini-agent"
 BOOT_API="https://api.evrybdystudios.com"
 # Setup code: 8 characters from this alphabet (no 0 O 1 I L), shown as XXXX-XXXX.
 BOOT_CODE_RE='^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'
+# The only setting names a setup code may bring (same list as es-os-app api/mini-enroll.js
+# SETTINGS_ALLOW). Anything else is refused, so even a wrong answer from the cloud can
+# never set NODE_OPTIONS, PATH or any other key in the agent's plist.
+BOOT_CLOUD_KEYS=" BUILDING_ID RECORD_CONTROL_KEY OBS_SOURCES UPLOAD_CONFIRMED_WEBHOOK_URL S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET S3_REGION "
 
 boot_usage() {
   cat <<'EOF'
@@ -199,7 +203,7 @@ main() {
     CODE=""
     case "$code_http" in
       200) ;;
-      404) stop "this setup code is not valid: wrong, already used, or older than 24 hours. Ask Anna for a new one." ;;
+      404) stop "this setup code is not valid: wrong, already used, or expired. Ask Anna for a new one." ;;
       429) stop "too many tries from this network. Wait a minute, then run the line again." ;;
       503) stop "the cloud is not ready for this room yet, so the code was NOT used. Tell Anna; run the line again when she says." ;;
       000) stop "could not reach $BOOT_API (check the internet connection, or ask the property's IT to allow it)" ;;
@@ -212,6 +216,7 @@ main() {
     keys="$(plutil -extract settings raw -o - "$WORK/enroll.json")"
     for k in $keys; do
       [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || stop "the cloud's answer has a bad setting name (tell Anna)"
+      case "$BOOT_CLOUD_KEYS" in *" $k "*) ;; *) stop "the cloud's answer has an unexpected setting $k (tell Anna)" ;; esac
       [ "$(plutil -type "settings.$k" "$WORK/enroll.json")" = string ] || stop "setting $k is not text (tell Anna)"
       v="$(plutil -extract "settings.$k" raw -o - "$WORK/enroll.json")"
       case "$v" in *$'\n'*|*$'\r'*) stop "setting $k has a line break (tell Anna)" ;; esac
@@ -305,7 +310,7 @@ main() {
   if [ "$NO_RELAY" = 1 ]; then RELAY="skipped (--no-relay)"
   elif [ "$ROLLBACK" = 1 ]; then RELAY="skipped (rollback)"
   else
-    case "$RESULT" in SUCCESS|ALREADY*|DRY*) RELAY="" ;; *) RELAY="skipped (the agent install did not finish)" ;; esac
+    case "$RESULT" in SUCCESS|ALREADY*|DRY*|DONE*) RELAY="" ;; *) RELAY="skipped (the agent install did not finish)" ;; esac
   fi
   if [ -z "$RELAY" ]; then
     if [ -d "$INBOX" ]; then
@@ -362,7 +367,7 @@ main() {
   # ---------- 7. report ----------
   local EXIT=0 SUMMARY
   case "$RESULT" in
-    SUCCESS|ALREADY*|DRY*|ROLLED\ BACK) EXIT=0 ;;
+    SUCCESS|ALREADY*|DRY*|DONE*|ROLLED\ BACK) EXIT=0 ;;
     STOPPED*) EXIT=1 ;;
     *) EXIT=2 ;;
   esac

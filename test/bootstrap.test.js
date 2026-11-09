@@ -361,7 +361,7 @@ test('a new Mini without a code stops and says how to get one', SKIP, (t) => {
 });
 
 test('setup code answers: 404, 429, 503, network error each stop with nothing installed', SKIP, (t) => {
-  for (const [status, msg] of [['404', /not valid: wrong, already used, or older than 24 hours/], ['429', /too many tries/],
+  for (const [status, msg] of [['404', /not valid: wrong, already used, or expired/], ['429', /too many tries/],
     ['503', /code was NOT used/], ['000', /could not reach/], ['500', /HTTP 500\)\. The code may still be valid/]]) {
     const sb = sandbox(t);
     sb.set('enroll-status', status);
@@ -385,7 +385,8 @@ test('a malformed code is refused without calling the endpoint', SKIP, (t) => {
 });
 
 test('a bad answer from the cloud (bad key name, line break, building mismatch) stops before install', SKIP, (t) => {
-  for (const extra of [{ 'bad.key': 'x' }, { OBS_SOURCES: 'a\nEVIL=1' }, { BUILDING_ID: 'other-1' }, { RECORD_CONTROL_KEY: '' }]) {
+  for (const extra of [{ 'bad.key': 'x' }, { OBS_SOURCES: 'a\nEVIL=1' }, { BUILDING_ID: 'other-1' }, { RECORD_CONTROL_KEY: '' },
+    { NODE_OPTIONS: '--require /tmp/evil.js' }, { PATH: '/tmp' }]) {
     const sb = sandbox(t);
     fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), enrollResponse(extra));
     const r = sb.run(['--code', CODE], '\n\n\n');
@@ -540,4 +541,18 @@ test('OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; 
   assert.equal(r.code, 0, r.out);
   assert.ok(sb.read('cfg-content').includes('OBS_RECORD_DIR=/Volumes/Rec/obs\n'));
   assert.match(r.out, /room values typed \(names only\): OBS_RECORD_DIR/);
+});
+
+test('install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'quiet');
+  // the stub exits 9 for unknown modes: make a quiet success instead
+  const inst = path.join(sb.state, 'served-install.sh');
+  fs.writeFileSync(inst, fs.readFileSync(inst, 'utf8').replace('exit 9', 'echo "something new"; exit 0'));
+  execFileSync('/bin/bash', [STAMP, TEMPLATE, sb.boot, V, COMMIT, TAR_SHA, sha(inst), 'none']);
+  const r = sb.run();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /agent: DONE \(exit 0\)/);
+  assert.doesNotMatch(r.out, /INSTALL FAILED/);
 });
