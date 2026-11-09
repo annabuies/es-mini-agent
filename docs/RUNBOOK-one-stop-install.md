@@ -23,10 +23,11 @@ Plan: [mini-one-stop-install-build-plan-2026-11-09.md](mini-one-stop-install-bui
 
 ## 0. Open the three PRs (Anna merges each after its review passes)
 
-0.1 Mini (stacked on #28, so the diff is only this build):
+0.1 Mini, **against `main`** (it contains #28's six commits). On 11-09 the stacked PRs #26/#27 merged into their parents and needed catch-up PR #29, and `gh pr edit --base` failed with a GraphQL error. If #28 merges first, this PR's diff shrinks to this build by itself.
 ```
-cd /Users/annabui/build/es-mini-one-stop-20261109-mini && git push -u origin claude/es-mini-one-stop-install-20261109 && gh pr create --base claude/es-local-preview-20261107 --head claude/es-mini-one-stop-install-20261109 --title "One-line Mini install: bootstrap.sh (setup code, hidden room passwords, bundled relay), packaging stamps" --body "See docs/mini-one-stop-install-build-plan-2026-11-09.md and docs/RUNBOOK-one-stop-install.md. Stacked on #28."
+cd /Users/annabui/build/es-mini-one-stop-20261109-mini && git push -u origin claude/es-mini-one-stop-install-20261109 && gh pr create --base main --head claude/es-mini-one-stop-install-20261109 --title "One-line Mini install: bootstrap.sh (setup code, hidden room passwords, bundled relay), packaging stamps (contains #28)" --body "See docs/mini-one-stop-install-build-plan-2026-11-09.md and docs/RUNBOOK-one-stop-install.md. Contains PR #28 (merge 3643140)."
 ```
+Mini `main` needs an approving review. Approve it as `GH_TOKEN=$(gh auth token -u annabuies) gh pr review <N> --approve -R annabuies/es-mini-agent`. To retarget, use REST (`gh api -X PATCH repos/annabuies/es-mini-agent/pulls/<N> -f base=main`), never `gh pr edit --base`.
 0.2 es-os-app:
 ```
 cd /Users/annabui/build/es-mini-enroll-20261109-app && git push -u origin claude/es-mini-enroll-20261109 && gh pr create --base main --head claude/es-mini-enroll-20261109 --title "Mini setup codes: migration 0127 + POST /api/mini-enroll (not applied)" --body "See docs/MINI-ENROLL.md. Pairs with es-mini-agent bootstrap.sh."
@@ -35,7 +36,7 @@ cd /Users/annabui/build/es-mini-enroll-20261109-app && git push -u origin claude
 ```
 cd /Users/annabui/build/es-install-url-20261109-wiki && git push -u origin claude/es-install-url-20261109 && gh pr create --base main --head claude/es-install-url-20261109 --title "es-site-edge /install/mini redirect + SOP step 5 setup-code flow (not deployed)" --body "es-site-edge: exact-match 302 to the latest es-mini-agent bootstrap.sh. SOP new property step 5."
 ```
-Readback: each PR shows its review check. The Mini merge order is #28, then this PR, or merge this PR into #28's branch first. **Mini merges change nothing live**: the `update` op is never queued.
+Readback: each PR shows its review check. **Mini merges change nothing live**: the `update` op is never queued.
 Rollback: close the PR.
 
 ## 1. Apply migration 0127 (Supabase `os`)
