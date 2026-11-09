@@ -2,6 +2,29 @@
 
 This is the context and plan for the session that turns the Mini install into **one line you paste into Terminal**, the way Claude Code or Homebrew install. Read it top to bottom before touching anything. The jump-start prompt is at the end.
 
+## Build status (2026-11-09, build session; local only, nothing live touched)
+
+- **A0–A10 built.** Commits: es-mini-agent `09df80f..HEAD`, es-os-app `fde3769..HEAD` (branch `claude/es-mini-enroll-20261109`, worktree `/Users/annabui/build/es-mini-enroll-20261109-app`), ab-wiki `523e8eb8..HEAD` (branch `claude/es-install-url-20261109`, worktree `/Users/annabui/build/es-install-url-20261109-wiki`). Round-1 audit prompt: [mini-one-stop-install-audit-round1-2026-11-09.md](mini-one-stop-install-audit-round1-2026-11-09.md). Runbook: [RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md).
+- **A0 drift and corrections (verified read-only 2026-11-09):**
+  - Live-state rows held: origin/main `09df80f`, PUBLIC, release `v2026.11.05-1` → `20230f2`, `fleet_releases` 1 row `is_latest`, bench-1 heartbeat fresh (agent `2026.11.05-1`), PR #28 open, es-os-app main `fde3769`, ab-wiki main `523e8eb8`. `releases/latest/download/install.sh` → 302 to the `v2026.11.05-1` asset.
+  - `0127` is free. `0126_ops_identity.sql` is on **local** branch `claude/es-ops-phase1-dedupe-20261109` only (not on origin, as the plan said).
+  - Worker secret names also include `R2_*`, `ADMIN_PASSWORD`, `SESSION_SECRET` etc.; no `MINI_S3_*` (B3 holds).
+  - **`RECORD_TARGET_BUILDING_ID` is not read in `api/record.js`.** It is read in `lib/authz.js:111` (bearer/member command target), `api/membership.js:186`, `:330`, `api/reserve.js:160`, `:252`, `api/unreserve.js:99`. The Mini's own poll/heartbeat uses `req.query.building_id` (`api/record.js:984`). Documented as known limit 7 in INSTALL.md.
+  - **pgcrypto is in schema `extensions`** on the live project, so 0127 calls `extensions.digest` / `extensions.gen_random_bytes` (the plan's `digest(...)` would fail under the pinned search_path).
+  - **No camera-host env:** the Mini reads cameras from the cloud poll, so the endpoint sends no camera keys.
+  - **The relay installer exists only on PR #28's branch.** This branch merges `b2be8ff` (`3643140`), so the Mini PR is stacked on #28.
+  - es-site-edge had **no wrangler config** in the repo (live `72dd9eb8`: compat 2026-10-01, `MODE`, `NETLIFY_HOST`), and its tests **could not load in-tree** (root `package.json` type commonjs). Both fixed on the wiki branch.
+  - Offline baselines: Mini at `3643140` (main + #28) **300 tests / 297 pass / 2 fail (RTSP timing) / 1 skip**. es-os-app `fde3769`: `npm test` 1387 / 1385 / 1 fail (needs `node_modules/@capacitor/ios`, absent in a fresh worktree) / 1 skip; `test:worker` 42/42. es-site-edge: 20/20 out of tree, 0 loadable in-tree. The plan's `node --test test/` form fails on Node 24 (use `test/*.test.mjs`).
+- **Changes from this plan:**
+  - `peek_mini_enroll_code` added: a 503 for a room missing its webhook URL needs the building before redeeming.
+  - Exit code 3 = agent done, relay failed.
+  - `OBS_RECORD_DIR` is asked (default `~/es-mini-recordings`).
+  - A client-side allow-list of the 8 cloud setting names.
+  - `build-mini-package.sh` takes an optional tools commit.
+  - B4 "new tag" needs an `AGENT_VERSION` bump commit, so the runbook recommends "add".
+  - Release assets go up before the edge redirect.
+  - Setup codes are said by phone or in person, never Slack (until used they unlock the shared key).
+
 ## Goal
 
 **Build, locally, a one-line installer for the studio Mac mini: a short public URL that serves a starter script, one-time setup codes so a brand-new Mini gets its settings without anyone typing a secret, and the preview relay bundled into the same run. Then hand Anna a round-1 audit prompt.**
