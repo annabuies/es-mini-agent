@@ -5,7 +5,7 @@
 // tar the 2026-11-05 runbook built: a62d02a7…c802 (29 files, 23 modules).
 
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -122,4 +122,20 @@ test('default tools commit = the agent commit: 20230f2 has no starter or relay k
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }
+});
+
+test('fleet-release/1 completeness: a module required by a listed module but missing from modules.txt fails the build', SKIP, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'es-pkg-missing-'));
+  try {
+    const repo = path.join(root, 'repo');
+    execFileSync('git', ['clone', '-q', '--shared', '--no-checkout', projectDir, repo]);
+    execFileSync('git', ['-C', repo, 'checkout', '-q', 'd63bf49cec644b4304c9a7db903cb45915d50722']);
+    const mods = fs.readFileSync(path.join(repo, 'modules.txt'), 'utf8').split('\n').filter((l) => l.trim() !== 'auto-stop.js').join('\n');
+    fs.writeFileSync(path.join(repo, 'modules.txt'), mods);
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-am', 'drop auto-stop.js from the manifest']);
+    const r = spawnSync('/bin/bash', [path.join(projectDir, 'scripts', 'build-mini-package.sh'), repo, path.join(root, 'out'), 'HEAD', '2026.11.09-1'], { encoding: 'utf8' });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /server\.js requires \.\/auto-stop\.js, which modules\.txt at [0-9a-f]{7} does not list/);
+    assert.ok(!fs.existsSync(path.join(root, 'out', 'es-mini-agent-2026.11.09-1-' + execFileSync('git', ['-C', repo, 'rev-parse', '--short=7', 'HEAD']).toString().trim() + '.tar')), 'no tar written');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

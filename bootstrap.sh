@@ -53,6 +53,30 @@ BOOT_CODE_RE='^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'
 # never set NODE_OPTIONS, PATH or any other key in the agent's plist.
 BOOT_CLOUD_KEYS=" BUILDING_ID RECORD_CONTROL_KEY OBS_SOURCES UPLOAD_CONFIRMED_WEBHOOK_URL S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET S3_REGION "
 
+# >>> fleet-release/1 version order (same block in bootstrap.sh; tests check they match) >>>
+# A release version is YYYY.MM.DD-N (real date, N = 1-4 digits, no leading zero). Order is
+# (date, N) numerically, never string order. Anything else is not comparable.
+es_ver_key() {   # es_ver_key <version> -> 16-digit sortable key on stdout, or return 1
+  local v="${1:-}" y m d n dim
+  [[ "$v" =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})-([1-9][0-9]{0,3})$ ]] || return 1
+  y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]})); n=$((10#${BASH_REMATCH[4]}))
+  [ "$y" -ge 2020 ] && [ "$y" -le 2099 ] && [ "$m" -ge 1 ] && [ "$m" -le 12 ] && [ "$d" -ge 1 ] || return 1
+  case "$m" in
+    4|6|9|11) dim=30 ;;
+    2) dim=28; if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then dim=29; fi ;;
+    *) dim=31 ;;
+  esac
+  [ "$d" -le "$dim" ] || return 1
+  printf '%04d%02d%02d%04d' "$y" "$m" "$d" "$n"
+}
+es_ver_cmp() {   # es_ver_cmp <a> <b> -> -1 | 0 | 1 on stdout, or return 1 (not comparable)
+  local a b
+  a="$(es_ver_key "${1:-}")" || return 1
+  b="$(es_ver_key "${2:-}")" || return 1
+  if [ "$a" = "$b" ]; then echo 0; elif [[ "$a" < "$b" ]]; then echo -1; else echo 1; fi
+}
+# <<< fleet-release/1 version order <<<
+
 boot_usage() {
   cat <<'EOF'
 ES Mac mini starter
@@ -168,6 +192,29 @@ main() {
     stop "this Mini has no ES agent yet. A brand-new Mini needs a setup code for its room: ask Anna, then run the line with --code at the end."
   fi
   ok "preflight: macOS, $( [ "$SKIP_ARCH" = 1 ] && echo test || uname -m ), user $(id -un), terminal ok, mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')"
+
+  # ---------- 1b. version order (fleet-release/1) ----------
+  # This starter is stamped with ONE release. On a Mini that already runs a NEWER agent
+  # (the link or the registry is out of date) it stops here, before anything is downloaded.
+  # install.sh checks the same rule again from the agent's own answer.
+  es_ver_key "$ES_BOOT_VERSION" >/dev/null || stop "stamped version $ES_BOOT_VERSION is not a release version (YYYY.MM.DD-N)"
+  if [ "$MODE" = update ]; then
+    local live_wd="" live_v="" ord=""
+    live_wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$PL" 2>/dev/null || true)"
+    if [ -n "$live_wd" ] && [ -r "$live_wd/server.js" ]; then
+      live_v="$(sed -n "s/^const AGENT_VERSION = '\([^']*\)';.*/\1/p" "$live_wd/server.js" 2>/dev/null | head -1 || true)"
+    fi
+    if [ -z "$live_v" ]; then
+      info "version order: the running agent's version is not readable here; install.sh checks it from the agent"
+    else
+      ord="$(es_ver_cmp "$ES_BOOT_VERSION" "$live_v")" || stop "cannot compare this release ($ES_BOOT_VERSION) with the agent on this Mini ($live_v). Tell Anna."
+      case "$ord" in
+        -1) stop "DOWNGRADE REFUSED: this Mini runs agent $live_v, which is NEWER than this starter's release $ES_BOOT_VERSION. The link is out of date; tell Anna." ;;
+        0) ok "version order: this Mini already runs $live_v (install.sh checks the commit)" ;;
+        1) ok "version order: upgrade $live_v -> $ES_BOOT_VERSION" ;;
+      esac
+    fi
+  fi
 
   # ---------- 2. installer, pinned by hash ----------
   info "downloading install.sh from release v$ES_BOOT_VERSION"
@@ -301,6 +348,7 @@ main() {
   elif grep -F 'FAILURE, ROLLED BACK' "$log" >/dev/null; then RESULT="FAILED, ROLLED BACK"
   elif grep -F 'automatic rollback did not read back' "$log" >/dev/null; then RESULT="FAILED, ROLLBACK DID NOT READ BACK"
   elif grep -F 'fresh install did not read back' "$log" >/dev/null; then RESULT="FAILED (new Mini, nothing to roll back to)"
+  elif grep -F 'DOWNGRADE REFUSED' "$log" >/dev/null; then RESULT="STOPPED: DOWNGRADE REFUSED (nothing changed)"
   else RESULT="STOPPED (nothing changed)"; fi
 
   # ---------- 6. preview relay ----------

@@ -63,6 +63,22 @@ while IFS= read -r line; do
 done < <(git -C "$REPO" show "$C:modules.txt")
 if [ "${#MODS[@]}" -eq 0 ]; then echo "modules.txt at $C7 lists no modules" >&2; exit 1; fi
 
+# Completeness (fleet-release/1): every local require('./x') in a listed module must itself be
+# listed, so a module missing from modules.txt fails the BUILD, not a Mini's boot.
+for m in "${MODS[@]}"; do
+  case "$m" in *.js) ;; *) echo "modules.txt at $C7 lists a non-.js entry: $m" >&2; exit 1 ;; esac
+done
+for m in "${MODS[@]}"; do
+  git -C "$REPO" cat-file -e "$C:$m" 2>/dev/null || continue   # reported as missing below
+  while IFS= read -r dep; do
+    [ -n "$dep" ] || continue
+    dep="${dep%.js}.js"
+    found=0
+    for x in "${MODS[@]}"; do [ "$x" = "$dep" ] && found=1; done
+    [ "$found" = 1 ] || { echo "$m requires ./$dep, which modules.txt at $C7 does not list" >&2; exit 1; }
+  done < <(git -C "$REPO" show "$C:$m" | grep -o "require(['\"]\./[A-Za-z0-9._-]*['\"])" | sed -E "s/require\(['\"]\.\/([A-Za-z0-9._-]*)['\"]\)/\1/" | sort -u || true)
+done
+
 FILES=("${MODS[@]}" modules.txt package.json install.sh uninstall.sh obs-launcher.sh com.es.obs-launcher.plist)
 for f in "${FILES[@]}"; do
   git -C "$REPO" cat-file -e "$C:$f" || { echo "missing at $C7: $f" >&2; exit 1; }

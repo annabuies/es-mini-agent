@@ -22,10 +22,96 @@ const path = require('path');
 const net = require('net');
 const { execFile, spawn } = require('child_process');
 
-const COMMITS_API = 'https://api.github.com/repos/annabuies/es-mini-agent/commits/main';
+const crypto = require('crypto');
+
+// fleet-release/1 (2026-11-12): the update op installs ONE pinned release, never "whatever
+// main is now". Raw files are fetched by commit, so the content is fixed by git.
+const RAW_REPO_BASE = 'https://raw.githubusercontent.com/annabuies/es-mini-agent';
 // A manifest is remote input. Constrain it to bare .js filenames so it can never
 // name '../' paths or reach outside the project dir.
 const MODULE_NAME_RE = /^[A-Za-z0-9._-]+\.js$/;
+const COMMIT_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+// ---------- fleet-release/1 version order ----------
+// A release version is YYYY.MM.DD-N: a real UTC calendar date and a 1-4 digit sequence
+// without a leading zero. Order is (date, N) numerically, never string order
+// ("2026.11.09-10" is newer than "2026.11.09-9"). Anything else (null, "unknown",
+// lane builds such as "2026.11.02-s3") is not comparable, and nothing may be installed
+// on the strength of an incomparable version. Same rules as es-crm src/client/release-order.ts
+// and es-honeybook src/trigger/es-fleet-heartbeat.ts; shared vectors in
+// test/fixtures/fleet-release-v1-vectors.json.
+const VERSION_RE = /^(\d{4})\.(\d{2})\.(\d{2})-([1-9]\d{0,3})$/;
+
+function parseAgentVersion(value) {
+  if (typeof value !== 'string') return null;
+  const m = VERSION_RE.exec(value);
+  if (!m) return null;
+  const [y, mo, d, n] = m.slice(1).map(Number);
+  if (y < 2020 || y > 2099 || mo < 1 || mo > 12 || d < 1) return null;
+  const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (d > dim) return null;
+  return { year: y, month: mo, day: d, seq: n };
+}
+
+// -1 a older than b, 0 equal, 1 a newer, null when either is not a release version.
+function compareAgentVersions(a, b) {
+  const pa = parseAgentVersion(a);
+  const pb = parseAgentVersion(b);
+  if (!pa || !pb) return null;
+  for (const k of ['year', 'month', 'day', 'seq']) {
+    if (pa[k] !== pb[k]) return pa[k] < pb[k] ? -1 : 1;
+  }
+  return 0;
+}
+
+// Same commit when both are known (a 7+ hex prefix of the other); unknown = no claim.
+function sameCommit(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length < 7 || b.length < 7) return null;
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x.startsWith(y) || y.startsWith(x);
+}
+
+// The update decision for one target against what runs now. Pure; used by runSelfUpdate
+// and the tests. Returns { ok:true, order } or { ok:false, stage, detail }.
+function checkTarget({ target, agentVersion, agentCommit }) {
+  if (!target || typeof target !== 'object') {
+    return { ok: false, stage: 'target', detail: 'update needs an explicit pinned target {version, commit}; pulling main is disabled (fleet-release/1)' };
+  }
+  const { version, commit } = target;
+  if (!parseAgentVersion(version)) return { ok: false, stage: 'target', detail: `target version is not a release version (YYYY.MM.DD-N): ${String(version).slice(0, 40)}` };
+  if (typeof commit !== 'string' || !COMMIT_RE.test(commit)) return { ok: false, stage: 'target', detail: 'target commit must be the full 40-hex commit' };
+  if (target.modules_sha256 != null && !(typeof target.modules_sha256 === 'string' && SHA256_RE.test(target.modules_sha256))) {
+    return { ok: false, stage: 'target', detail: 'target modules_sha256 must be 64 lower-case hex' };
+  }
+  const order = compareAgentVersions(version, agentVersion);
+  if (order === null) {
+    return { ok: false, stage: 'version_order', detail: `cannot compare target ${version} with running ${agentVersion || 'unknown'}; refusing (fleet-release/1)` };
+  }
+  if (order < 0) {
+    const auth = typeof target.authorization === 'string' ? target.authorization.trim() : '';
+    if (target.allow_downgrade_from === agentVersion && auth) return { ok: true, order, downgrade: true, authorization: auth.slice(0, 200) };
+    return { ok: false, stage: 'downgrade_refused', detail: `running ${agentVersion} is newer than target ${version}; an intentional rollback needs allow_downgrade_from=${agentVersion} and an authorization reference` };
+  }
+  if (order === 0) {
+    if (sameCommit(commit, agentCommit) === false) {
+      return { ok: false, stage: 'version_order', detail: `same version ${version} but a different commit (running ${String(agentCommit).slice(0, 7)}, target ${commit.slice(0, 7)}); refusing` };
+    }
+  }
+  return { ok: true, order };
+}
+
+// sha256 over "<sha256(file)>  <name>\n" for each module in manifest order: one digest for
+// the exact module set (what install.sh's per-file sums cover for the .js files).
+function modulesDigest(dir, modules) {
+  const h = crypto.createHash('sha256');
+  for (const name of modules) {
+    const fh = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex');
+    h.update(`${fh}  ${name}\n`);
+  }
+  return h.digest('hex');
+}
 const BOOT_TEST_TIMEOUT_MS = 15000;
 const BOOT_TEST_POLL_MS = 250;
 const STDERR_KEEP_CHARS = 500;
@@ -96,27 +182,6 @@ function getVersionBlock({ projectDir, agentVersion }) {
     }
   } catch (_) { /* never updated, or unreadable -- nulls are the correct answer */ }
   return { agent: agentVersion || null, commit, updated_at: updatedAt };
-}
-
-// Best-effort version label. A missing commit sha must never block a working
-// update, so every failure here degrades to null instead of failing a stage.
-async function fetchHeadCommit() {
-  try {
-    const res = await fetch(COMMITS_API, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/vnd.github+json',
-        'User-Agent': 'es-mini-agent',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    const sha = data && data.sha;
-    return (typeof sha === 'string' && sha) ? sha : null;
-  } catch (_) {
-    return null;
-  }
 }
 
 async function rmrf(dir) {
@@ -199,7 +264,16 @@ async function bootTest(stagingDir, modules) {
   }
 }
 
-async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
+// The default raw base (server.js REPO_RAW_BASE) names a branch. A branch moves, so it is
+// replaced by the target commit. An explicit non-GitHub base (a test or bench mirror) is
+// used as given; the staged AGENT_VERSION, the order rule and the optional digest still apply.
+function pinnedRawBase(repoRawBase, commit) {
+  const base = String(repoRawBase || '').replace(/\/+$/, '');
+  if (!base || base.startsWith(RAW_REPO_BASE + '/') || base === RAW_REPO_BASE) return `${RAW_REPO_BASE}/${commit}`;
+  return base;
+}
+
+async function runSelfUpdate({ projectDir, repoRawBase, busyReason, target, agentVersion, agentCommit }) {
   const stagingDir = path.join(projectDir, '.update-staging');
   const backupDir = path.join(projectDir, '.update-backup');
 
@@ -208,12 +282,22 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
     // Checked before any network call. Updating means restarting the process, and
     // doing that mid-recording or mid-upload would destroy a paying client's
     // session. Nothing else in this function matters if we are not allowed to go.
+    // No busy check at all is a refusal, not a pass (fleet-release/1: fail closed).
+    if (typeof busyReason !== 'function') return fail('busy', 'no busy check supplied; refusing to update');
     try {
-      const reason = typeof busyReason === 'function' ? busyReason() : null;
+      const reason = busyReason();
       if (reason) return fail('busy', reason);
     } catch (e) {
       return fail('busy', `busyReason threw: ${e && (e.message || e)}`);
     }
+
+    // ---------- stage: target / version order ----------
+    // Before any network call too: an unpinned, older, incomparable or same-version-other-
+    // commit target never downloads anything.
+    const runningCommit = agentCommit || ((await readUpdateState(projectDir)) || {}).commit || null;
+    const decision = checkTarget({ target, agentVersion, agentCommit: runningCommit });
+    if (!decision.ok) return fail(decision.stage, decision.detail);
+    repoRawBase = pinnedRawBase(repoRawBase, target.commit);
 
     // ---------- stage: manifest ----------
     let modules;
@@ -275,6 +359,27 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
       }
     }
 
+    // ---------- stage: verify ----------
+    // The staged code must be the target: its AGENT_VERSION line, and the exact module
+    // set when the target names a digest.
+    try {
+      const staged = await fsp.readFile(path.join(stagingDir, 'server.js'), 'utf8');
+      if (!staged.includes(`const AGENT_VERSION = '${target.version}';`)) {
+        await rmrf(stagingDir);
+        return fail('verify', `staged server.js is not version ${target.version}`);
+      }
+      if (target.modules_sha256) {
+        const got = modulesDigest(stagingDir, modules);
+        if (got !== target.modules_sha256) {
+          await rmrf(stagingDir);
+          return fail('verify', `module set digest mismatch: expected ${target.modules_sha256}, got ${got}`);
+        }
+      }
+    } catch (e) {
+      await rmrf(stagingDir);
+      return fail('verify', `could not verify staged code: ${e && (e.message || e)}`);
+    }
+
     // ---------- stage: boottest ----------
     const boot = await bootTest(stagingDir, modules);
     if (!boot.ok) {
@@ -326,12 +431,14 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
 
     await rmrf(stagingDir);
 
-    const commit = await fetchHeadCommit();
+    const commit = target.commit;
     const updatedAt = new Date().toISOString();
+    const record = { commit, version: target.version, previousCommit, previousVersion: agentVersion || null, updatedAt, modules };
+    if (decision.downgrade) record.downgrade = { from: agentVersion, authorization: decision.authorization };
     try {
       await fsp.writeFile(
         path.join(projectDir, 'update-state.json'),
-        JSON.stringify({ commit, previousCommit, updatedAt, modules }, null, 2) + '\n',
+        JSON.stringify(record, null, 2) + '\n',
         'utf8'
       );
     } catch (e) {
@@ -340,8 +447,8 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
       console.warn('[self-update] could not write update-state.json:', e && (e.message || e));
     }
 
-    console.log(`[self-update] swapped ${modules.length} module(s) to ${commit || 'unknown commit'}; restart pending`);
-    return { ok: true, updated: true, commit, previousCommit, modules, restarting: true };
+    console.log(`[self-update] swapped ${modules.length} module(s) to ${target.version} ${commit}${decision.downgrade ? ' (AUTHORISED DOWNGRADE)' : ''}; restart pending`);
+    return { ok: true, updated: true, commit, version: target.version, previousCommit, previousVersion: agentVersion || null, downgrade: !!decision.downgrade, modules, restarting: true };
   } catch (e) {
     // This function is called from an HTTP handler on a machine nobody can SSH
     // into. It must always return a readable object rather than throw.
@@ -350,4 +457,4 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
   }
 }
 
-module.exports = { runSelfUpdate, getVersionBlock };
+module.exports = { runSelfUpdate, getVersionBlock, parseAgentVersion, compareAgentVersions, checkTarget, modulesDigest, pinnedRawBase };

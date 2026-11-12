@@ -58,6 +58,7 @@ case "$mode" in
   stopped) printf '[error] the agent is RECORDING\\n\\nSTOPPED: nothing was changed by this step.\\n' >&2; exit 1 ;;
   rolledback) printf '[error] readback FAILED: x\\n\\nFAILURE, ROLLED BACK: x\\n' >&2; exit 1 ;;
   freshfail) printf '\\nFAILURE: fresh install did not read back (x).\\n' >&2; exit 1 ;;
+  downgrade) printf '[error] DOWNGRADE REFUSED: this Mini runs agent 2026.11.10-1, which is NEWER than package x.\\n\\nSTOPPED: nothing was changed by this step.\\n' >&2; exit 1 ;;
 esac
 exit 9
 `;
@@ -159,11 +160,19 @@ function sandbox(t, opts = {}) {
     root, home, state, tmp, tty, boot,
     plist: path.join(home, 'Library', 'LaunchAgents', 'com.es.mini-agent.plist'),
     inbox: path.join(home, 'es-preview-certs-inbox'),
-    existingMini(buildingId = 'bench-1') {
+    existingMini(buildingId = 'bench-1', runningVersion = undefined) {
       fs.mkdirSync(path.dirname(this.plist), { recursive: true });
+      // With a running version: a WorkingDirectory whose server.js declares it.
+      let wd = '';
+      if (runningVersion !== undefined) {
+        const dir = path.join(home, 'es-mini-agent-runtimes', 'live');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'server.js'), `const AGENT_VERSION = '${runningVersion}';\n`);
+        wd = `<key>WorkingDirectory</key><string>${dir}</string>`;
+      }
       fs.writeFileSync(this.plist, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Label</key><string>com.es.mini-agent</string>
+<plist version="1.0"><dict><key>Label</key><string>com.es.mini-agent</string>${wd}
 <key>EnvironmentVariables</key><dict><key>BUILDING_ID</key><string>${buildingId}</string>
 <key>RECORD_CONTROL_KEY</key><string>${SECRETS.RECORD_CONTROL_KEY.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</string></dict></dict></plist>
 `);
@@ -555,4 +564,71 @@ test('install.sh exit 0 with output it does not recognise is still DONE (exit 0)
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /agent: DONE \(exit 0\)/);
   assert.doesNotMatch(r.out, /INSTALL FAILED/);
+});
+
+
+// ---------------------------------------------------------------- fleet-release/1 (R46)
+// The starter is stamped with 2026.11.09-1 (V). A Mini already on something newer must stop
+// before anything is downloaded; the bench-1 field case is the same shape one release down.
+test('R46: a Mini running a NEWER agent stops before any download (DOWNGRADE REFUSED)', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1', '2026.11.10-1');
+  const r = sb.run();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /DOWNGRADE REFUSED: this Mini runs agent 2026\.11\.10-1, which is NEWER than this starter's release 2026\.11\.09-1/);
+  assert.match(r.out, /STOPPED: nothing was changed/);
+  assert.ok(!sb.has('curl-argv'), 'no download');
+  assert.ok(!sb.has('install-argv'), 'install.sh never ran');
+  assert.deepEqual(sb.leftovers(), []);
+});
+
+test('R46: string order is not used ("2026.11.09-10" running is newer than "2026.11.09-1")', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1', '2026.11.09-10');
+  const r = sb.run();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /DOWNGRADE REFUSED/);
+  assert.ok(!sb.has('install-argv'));
+});
+
+test('R46: a running lane build cannot be ordered: stop, nothing downloaded', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1', '2026.11.02-s3');
+  const r = sb.run();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /cannot compare this release \(2026\.11\.09-1\) with the agent on this Mini \(2026\.11\.02-s3\)/);
+  assert.ok(!sb.has('curl-argv'));
+});
+
+test('R46: an older or equal running agent continues to install.sh, which re-checks', SKIP, (t) => {
+  for (const [running, line] of [['2026.11.05-1', /version order: upgrade 2026\.11\.05-1 -> 2026\.11\.09-1/], ['2026.11.09-1', /version order: this Mini already runs 2026\.11\.09-1/]]) {
+    const sb = sandbox(t);
+    sb.existingMini('bench-1', running);
+    sb.set('install-mode', 'already');
+    const r = sb.run();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, line);
+    assert.ok(sb.has('install-argv'));
+  }
+});
+
+test('R46: install.sh refusing a downgrade is reported as STOPPED (exit 1), not a failed install', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'downgrade');
+  const r = sb.run();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /agent: STOPPED: DOWNGRADE REFUSED \(nothing changed\)/);
+  assert.match(r.out, /STOPPED: nothing was changed/);
+});
+
+test('E15: a second property enrols as its own building; nothing names bench-1', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.set('enroll-response.json', enrollResponse({ BUILDING_ID: 'prop-b-room-1' }).replace('"building_id":"fsu-1"', '"building_id":"prop-b-room-1"'));
+  const r = sb.run(['--code', CODE], '\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  const cfg = sb.read('cfg-content');
+  assert.match(cfg, /^BUILDING_ID=prop-b-room-1$/m);
+  assert.ok(!/bench-1/.test(cfg), 'no bench-1 spillover in the room settings');
+  assert.match(r.out, /setup code: used for building prop-b-room-1/);
 });

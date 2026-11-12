@@ -157,7 +157,7 @@ exec /usr/bin/curl "$@"
 };
 
 // One sandbox = one Mini. state: { recording, paused, uploads, crashDir }.
-async function sandbox({ fresh = false, unreadableOld = false } = {}) {
+async function sandbox({ fresh = false, unreadableOld = false, oldVersion = OLD_VERSION, oldCommit = '05e659ca84f42a4a016264a8366ef642806d287b' } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-v2-')));
   const home = path.join(root, 'home'); const bin = path.join(root, 'bin');
   const stateDir = path.join(root, 'state'); const tmp = path.join(root, 'tmp');
@@ -206,9 +206,9 @@ async function sandbox({ fresh = false, unreadableOld = false } = {}) {
   let original = null;
   if (!fresh) {
     fs.mkdirSync(oldDir, { recursive: true });
-    fs.writeFileSync(path.join(oldDir, 'server.js'), `const AGENT_VERSION = '${OLD_VERSION}';\n`);
+    fs.writeFileSync(path.join(oldDir, 'server.js'), oldVersion === null ? '// no version line\n' : `const AGENT_VERSION = '${oldVersion}';\n`);
     fs.writeFileSync(path.join(oldDir, '.cam-golden.json'), '{"taken_at":"2026-10-01","cameras":{}}');
-    fs.writeFileSync(path.join(oldDir, 'update-state.json'), '{"commit":"05e659ca84f42a4a016264a8366ef642806d287b"}');
+    fs.writeFileSync(path.join(oldDir, 'update-state.json'), JSON.stringify({ commit: oldCommit }));
     fs.mkdirSync(path.join(oldDir, '.r2-uploads'));
     fs.writeFileSync(path.join(oldDir, '.r2-uploads', 'webhook-outbox.json'), '[]');
     fs.writeFileSync(path.join(oldDir, 'agent.log'), 'old log\n');
@@ -729,3 +729,156 @@ test('v2 same-version --set on a hand-installed runtime (no update-state.json) s
 });
 
 test.after(() => { if (PKG) fs.rmSync(PKG.dir, { recursive: true, force: true }); });
+
+
+// ---------------------------------------------------------------- fleet-release/1 version order (R46)
+// The 2026-11-12 field state: bench-1 runs 2026.11.09-1 (d63bf49) while the registry and the
+// pin still say 2026.11.05-1. Any path that installs the registry's release must refuse.
+const BENCH_V = '2026.11.09-1';
+const BENCH_C = 'd63bf49cec644b4304c9a7db903cb45915d50722';
+const PRE_GUARD = 'c2b719f31d533b3dbd2f170fe49081bb7b171295';
+const hasPreGuard = spawnSync('git', ['-C', projectDir, 'cat-file', '-e', `${PRE_GUARD}^{commit}`]).status === 0;
+function preGuardScript(root) {
+  const f = path.join(root, 'install-pre-guard.sh');
+  fs.writeFileSync(f, execFileSync('git', ['-C', projectDir, 'show', `${PRE_GUARD}:install.sh`]));
+  return f;
+}
+function assertNothingChanged(sb, r, before) {
+  assert.doesNotMatch(r.calls, /launchctl (un)?load/);
+  assert.equal(treeHash(sb.home), before);
+  assert.equal(fs.existsSync(sb.backups), false, 'no backup folder');
+  assert.equal(fs.existsSync(sb.newDir), false, 'no new runtime');
+  assert.equal(fs.readFileSync(sb.plist, 'utf8'), sb.original);
+  noSecrets(r.out);
+}
+
+test('R46 fail-before: the pre-guard installer rolls a newer room (2026.11.09-1) back to 2026.11.05-1', { skip: SKIP.skip || (!hasPreGuard && 'needs c2b719f') }, async () => {
+  const sb = await sandbox({ oldVersion: BENCH_V, oldCommit: BENCH_C });
+  try {
+    const r = await sb.run(preGuardScript(sb.root), ['--yes'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, new RegExp(`agent: ${BENCH_V} -> ${VERSION}`), 'old installer downgraded without a word');
+  } finally { await sb.close(); }
+});
+
+test('R46: DOWNGRADE REFUSED when the running agent is newer; nothing downloaded, backed up or reloaded', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: BENCH_V, oldCommit: BENCH_C });
+  try {
+    const before = treeHash(sb.home);
+    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /DOWNGRADE REFUSED: this Mini runs agent 2026\.11\.09-1, which is NEWER than package 2026\.11\.05-1/);
+    assert.doesNotMatch(r.out, /busy guard \(start\)|package SHA-256 matches/, 'refused before the busy guard and the package');
+    assertNothingChanged(sb, r, before);
+  } finally { await sb.close(); }
+});
+
+test('R46: refused too while recording, and with --dry-run (order check first, nothing touched)', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: BENCH_V, oldCommit: BENCH_C });
+  try {
+    sb.state.recording = true;
+    const before = treeHash(sb.home);
+    for (const args of [['--yes'], ['--dry-run']]) {
+      const r = await sb.run(V2, args, sb.v2env());
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /DOWNGRADE REFUSED/);
+      assertNothingChanged(sb, r, before);
+    }
+  } finally { await sb.close(); }
+});
+
+test('R46: same version from another commit is refused', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: VERSION, oldCommit: '0927b69efb7add0f670b81119b92462c6780bf92' });
+  try {
+    const before = treeHash(sb.home);
+    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /same version 2026\.11\.05-1 but a different commit \(running 0927b69, package 20230f2\)/);
+    assertNothingChanged(sb, r, before);
+  } finally { await sb.close(); }
+});
+
+test('R46: a running lane build (2026.11.02-s3) cannot be ordered, so nothing is installed', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: '2026.11.02-s3' });
+  try {
+    const before = treeHash(sb.home);
+    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /cannot compare package 2026\.11\.05-1 with the running agent 2026\.11\.02-s3/);
+    assertNothingChanged(sb, r, before);
+  } finally { await sb.close(); }
+});
+
+test('R46: unknown running version stops unless --allow-unknown-from', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: null });
+  try {
+    const before = treeHash(sb.home);
+    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /cannot read the running agent's version, so this may be a DOWNGRADE/);
+    assertNothingChanged(sb, r, before);
+    const r2 = await sb.run(V2, ['--yes', '--allow-unknown-from'], sb.v2env());
+    assert.equal(r2.code, 0, r2.out);
+    assert.match(r2.out, /version order: running version unknown \(--allow-unknown-from\)/);
+  } finally { await sb.close(); }
+});
+
+test('R46: a malformed package version is refused even on a fresh Mini', SKIP, async () => {
+  const sb = await sandbox({ fresh: true });
+  try {
+    const r = await sb.run(V2, ['--yes'], sb.v2env({ ES_MINI_VERSION: '2026.11.05-s1' }));
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /package version 2026\.11\.05-s1 is not a release version/);
+    assert.equal(fs.existsSync(sb.plist), false);
+  } finally { await sb.close(); }
+});
+
+test('R46: intentional rollback needs --allow-downgrade=<running> AND ES_MINI_ROLLBACK_AUTH; then it installs and says so', SKIP, async () => {
+  const sb = await sandbox({ oldVersion: BENCH_V, oldCommit: BENCH_C });
+  try {
+    const before = treeHash(sb.home);
+    for (const [args, env] of [
+      [['--yes', `--allow-downgrade=${BENCH_V}`], {}],
+      [['--yes', '--allow-downgrade=2026.11.08-1'], { ES_MINI_ROLLBACK_AUTH: 'C00 2026-11-12 #1' }],
+      [['--yes'], { ES_MINI_ROLLBACK_AUTH: 'C00 2026-11-12 #1' }],
+    ]) {
+      const r = await sb.run(V2, args, sb.v2env(env));
+      assert.equal(r.code, 1, `${args} ${JSON.stringify(env)}\n${r.out}`);
+      assert.match(r.out, /DOWNGRADE REFUSED/);
+      assertNothingChanged(sb, r, before);
+    }
+    const ok = await sb.run(V2, ['--yes', `--allow-downgrade=${BENCH_V}`], sb.v2env({ ES_MINI_ROLLBACK_AUTH: 'C00 2026-11-12 #1' }));
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.out, /version order: INTENTIONAL DOWNGRADE 2026\.11\.09-1 -> 2026\.11\.05-1 \(authorised: C00 2026-11-12 #1\)/);
+    assert.match(ok.out, /result: SUCCESS/);
+  } finally { await sb.close(); }
+});
+
+test('R46: a forward install reports the upgrade in the plan and the report', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /order   : upgrade 2026\.10\.20-1 -> 2026\.11\.05-1/);
+    assert.match(r.out, /version order: upgrade 2026\.10\.20-1 -> 2026\.11\.05-1/);
+  } finally { await sb.close(); }
+});
+
+test('fleet-release/1: install.sh and bootstrap.sh carry the same comparator, and it matches the shared vectors', () => {
+  const block = (f) => {
+    const src = fs.readFileSync(path.join(projectDir, f), 'utf8');
+    const m = /# >>> fleet-release\/1 version order[^\n]*\n([\s\S]*?)# <<< fleet-release\/1 version order <<<\n/.exec(src);
+    assert.ok(m, `${f} has the comparator block`);
+    return m[1];
+  };
+  const a = block('install.sh');
+  assert.equal(block('bootstrap.sh'), a, 'bootstrap.sh comparator is identical to install.sh');
+  const vec = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fleet-release-v1-vectors.json'), 'utf8'));
+  const lines = [];
+  for (const v of vec.valid) lines.push(`es_ver_key '${v}' >/dev/null && echo "V ok" || echo "V bad"`);
+  for (const v of vec.invalid) lines.push(`es_ver_key '${v === null ? '' : v}' >/dev/null && echo "I ok" || echo "I bad"`);
+  for (const [x, y] of vec.compare) lines.push(`es_ver_cmp '${x ?? ''}' '${y ?? ''}' || echo null`);
+  const out = execFileSync('/bin/bash', ['-c', `set -u\n${a}\n${lines.join('\n')}`]).toString().trim().split('\n');
+  const want = [...vec.valid.map(() => 'V ok'), ...vec.invalid.map(() => 'I bad'), ...vec.compare.map((c) => (c[2] === null ? 'null' : String(c[2])))];
+  assert.deepEqual(out, want);
+});

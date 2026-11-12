@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { runSelfUpdate } = require('../self-update');
+const SOURCE_VERSION = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server.js'), 'utf8').match(/const AGENT_VERSION = '([^']+)';/)[1];
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -61,6 +62,9 @@ test('self-update stages storage-upload, boots it, and leaves the old upload mod
       projectDir,
       repoRawBase: `http://127.0.0.1:${port}`,
       busyReason: () => null,
+      // fleet-release/1: a pinned forward target (this checkout's version) over an older runtime.
+      target: { version: SOURCE_VERSION, commit: 'a'.repeat(40) },
+      agentVersion: '2026.11.05-1',
     });
 
     assert.equal(result.ok, true, result.detail);
