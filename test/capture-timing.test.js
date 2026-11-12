@@ -169,6 +169,27 @@ test('three pauses + an uneven camera reconnect: every segment maps an event to 
   assert.equal(out.occupancy.active_ms, out.occupancy.elapsed_ms - 26000);
 });
 
+test('S08 resume order: a camera back BEFORE the master resumes is placed from the resume moment; its head has no master range', () => {
+  const now = clock(T0);
+  // master paused 10-20 s wall; the camera's next part starts 0.7 s before the master resumes (it waited for video).
+  const tt = drive(now, [{ op: 'pause', at: T0 + 10000 }, { op: 'resume', at: T0 + 20000 }, { op: 'stop', at: T0 + 30000 }], 0);
+  const parts = [{ anchor: T0 - 1000, dur: 11300 }, { anchor: T0 + 19300, dur: 10720 }];
+  const out = block(tt, { cam1: { basis: 'rtsp_first_video', started_ms: T0 - 1000 } }, new Map([['cam1', rtspSummary(parts)]]));
+  const [s1, s2] = out.cameras.cam1.segment_list;
+  assert.equal(s1.offset_s, 1);
+  assert.equal(s1.master_end_ms, 10000, 'part 1 clamped at the pause');
+  // master 10 000 ms (resume) = camera 11 300 (part 2 start) + 700 ms of head
+  assert.equal(s2.master_start_ms, 10000);
+  assert.equal(s2.offset_s, 2.0);
+  assert.equal(s2.master_end_ms, 20020, 'part 2 footage minus its 700 ms head');
+  assert.ok(s2.master_start_ms >= s1.master_end_ms, 'no overlap, no gap: picture continues across the resume');
+  for (const w of [T0 + 21000, T0 + 25000]) {
+    const m = truthMasterPos(w, [[T0 + 10000, T0 + 20000]]);
+    const c = truthCameraPos(w, parts);
+    assert.ok(Math.abs(c - (m + s2.offset_s * 1000)) <= 1, 'camera ' + c + ' vs ' + (m + s2.offset_s * 1000));
+  }
+});
+
 test('rapid duplicate pause/resume and retries never add an interval; they are listed as ignored', () => {
   const now = clock(T0);
   const tt = drive(now, [

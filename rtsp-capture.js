@@ -571,6 +571,20 @@ function createRtspCapture(options) {
     return takes.has(source);
   }
 
+  /** S08: resolves true once the camera's current segment has video, false at timeoutMs or if it ends. */
+  async function waitForVideo(source, timeoutMs) {
+    const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+    for (;;) {
+      const take = takes.get(source);
+      const seg = take && take.segments[take.segments.length - 1];
+      if (!seg || take.paused || take.stopping) return false;
+      if (seg.firstVideoAt !== null) return true;
+      if (seg.exited || Date.now() >= deadline) return false;
+      sampleSegment(take, seg, Date.now());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
   function describe() {
     const out = {};
     const now = Date.now();
@@ -599,7 +613,7 @@ function createRtspCapture(options) {
     }
   }
 
-  return { start, pause, resume, stop, active, describe, killAll };
+  return { start, pause, resume, stop, active, describe, killAll, waitForVideo };
 }
 
 /**
@@ -644,6 +658,8 @@ function killOrphanedCaptures(recordDir, execImpl) {
 // did and when, so every rule is testable with plain numbers.
 
 const SCHEMA = 'capture-timing/1';
+// A part ended by a pause's ffmpeg quit whose estimated end is at most this short of the pause is snapped to it.
+const PAUSE_SNAP_MS = 200;
 
 function int(ms) {
   return Number.isFinite(ms) ? Math.round(ms) : null;
@@ -909,6 +925,9 @@ function rtspSegments(source, rtsp, masterStartMs, pauses, adjustMs) {
     if (nextPause && seg.master_end_ms !== null) {
       const cap = masterPosAt(nextPause.from_ms, masterStartMs, pauses);
       if (!cap.unknown && Number.isFinite(cap.pos_ms) && cap.pos_ms < seg.master_end_ms) { seg.master_end_ms = int(cap.pos_ms); seg.tail_after_pause_ms = int(pos.pos_ms + seg.out_time_ms - (refMs - seg.anchor_ms) - cap.pos_ms); }
+      // server.js pauses OBS BEFORE it quits ffmpeg, so a part ended by that quit really reaches the pause;
+      // an estimate a little short of it is progress-line granularity (out_time steps), not lost footage.
+      else if (!cap.unknown && Number.isFinite(cap.pos_ms) && s.ended === 'quit' && cap.pos_ms - seg.master_end_ms <= PAUSE_SNAP_MS) { seg.end_snapped_ms = int(cap.pos_ms - seg.master_end_ms); seg.master_end_ms = int(cap.pos_ms); }
     }
     seg.offset_s = Math.round((camAtRef - pos.pos_ms + (adjustMs || 0))) / 1000;
     seg.status = 'ok';

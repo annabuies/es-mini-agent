@@ -152,6 +152,8 @@ const AUDIO_HEALTH_WAIT_MS = Math.max(0, Number.isFinite(Number(process.env.AUDI
 // A constant correction (ms) added to every camera's logged offset_s, for a bias
 // measured on site with a clap (camera encode/network latency). Default 0.
 const WATCH_AV_ADJUST_MS = Number(process.env.WATCH_AV_ADJUST_MS) || 0;
+// S08: how long a resume waits for the RTSP cameras' video before resuming the master (see op 'resume').
+const RESUME_VIDEO_WAIT_MS = Math.max(0, Number.isFinite(Number(process.env.RESUME_VIDEO_WAIT_MS)) && process.env.RESUME_VIDEO_WAIT_MS !== '' ? Number(process.env.RESUME_VIDEO_WAIT_MS) : 5000);
 const rtspCapture = createRtspCapture({ ffmpegBin: () => resolveFfmpegBin().bin });
 const audioMonitor = OBS_MODE_ACTIVE && AUDIO_CHECK_ENABLED
   ? createAudioMonitor({ url: OBS_WS_URL, password: OBS_WS_PASSWORD, windowMs: AUDIO_METER_WINDOW_MS, takeEvalMs: AUDIO_TAKE_EVAL_MS })
@@ -2246,11 +2248,30 @@ async function handleOpCore(op, body, ctx) {
     if (!state.takeTiming && !state.paused) return { ok: true, recording: true, feeds_writing: null, ignored: 'not_paused' };
     const resumeSources = sessionSources();
     const applied = { ok: !state.masterActive ? false : null, error: state.masterActive ? null : 'master_not_recording', vendor: {} };
-    // The master resumes first: a camera reconnect takes ~1-4 s, so its next part then starts
-    // after the master is recording again and its master position is exact (rtsp-capture.js).
+    // S08 resume order: the RTSP cameras reconnect FIRST and the master resumes once their video is
+    // back (at most RESUME_VIDEO_WAIT_MS). The old order (master first) left ~1-4 s of master audio
+    // with no camera picture after every resume. A camera that is not back in time is resumed
+    // anyway and its outage is reported as lost footage, as before.
+    const rtspResume = resumeSources.filter(isRtspSession);
+    for (const r of await Promise.all(rtspResume.map((source) => rtspCapture.resume(source)))) {
+      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp resume failed:', r.reason || 'unknown');
+    }
+    const waited = await Promise.all(rtspResume.map((source) => rtspCapture.waitForVideo(source, RESUME_VIDEO_WAIT_MS)));
+    const late = rtspResume.filter((_, k) => !waited[k]);
+    if (late.length) console.warn('[es-mini-agent] WARN: resume: ' + late.join(',') + ' not back within ' + RESUME_VIDEO_WAIT_MS + ' ms; resuming the master anyway');
     let client = null;
     try {
       client = await getObsClient();
+      const resumeResults = await Promise.all(resumeSources.filter((source) => !isRtspSession(source)).map(async (source) => {
+        const requestedMs = Date.now();
+        const result = await callVendor(client, 'record_unpause', source);
+        applied.vendor[source] = { requestedMs, ackedMs: Date.now(), ok: !!result.success };
+        return result;
+      }));
+      const failed = resumeResults.find((result) => !result.success);
+      if (failed) {
+        console.warn('[es-mini-agent] WARN: OBS resume vendor call failed:', failed.error || 'vendor_error');
+      }
       if (state.masterActive) {
         applied.masterRequestedMs = Date.now();
         const resumed = await client.request('ResumeRecord');
@@ -2264,25 +2285,6 @@ async function handleOpCore(op, body, ctx) {
       applied.ok = false;
       applied.error = 'obs_unreachable';
       console.warn('[es-mini-agent] WARN: OBS resume connect/request failed:', e && (e.message || e));
-    }
-    for (const r of await Promise.all(resumeSources.filter(isRtspSession).map((source) => rtspCapture.resume(source)))) {
-      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp resume failed:', r.reason || 'unknown');
-    }
-    if (client) {
-      try {
-        const resumeResults = await Promise.all(resumeSources.filter((source) => !isRtspSession(source)).map(async (source) => {
-          const requestedMs = Date.now();
-          const result = await callVendor(client, 'record_unpause', source);
-          applied.vendor[source] = { requestedMs, ackedMs: Date.now(), ok: !!result.success };
-          return result;
-        }));
-        const failed = resumeResults.find((result) => !result.success);
-        if (failed) {
-          console.warn('[es-mini-agent] WARN: OBS resume vendor call failed:', failed.error || 'vendor_error');
-        }
-      } catch (e) {
-        console.warn('[es-mini-agent] WARN: OBS resume vendor request failed:', e && (e.message || e));
-      }
     }
     if (state.takeTiming) state.takeTiming.resumeApplied(interval, applied);
 

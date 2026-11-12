@@ -695,6 +695,50 @@ test('pause and resume also control the active master', { timeout: 8000 }, async
   ]);
 });
 
+test('S08: duplicate pause/resume call OBS once each; a pause with no take leaves the Mini idle', { timeout: 10000 }, async (t) => {
+  const agent = await startAgent(t);
+  const stray = await postAgent(agent.agentPort, 'pause');
+  assert.equal(stray.ignored, 'no_take');
+  // At d63bf49 the stray pause set paused=true, and the next resume then turned it into a fake recording.
+  assert.deepEqual(await postAgent(agent.agentPort, 'resume'), { ok: true, recording: false, feeds_writing: null });
+  assert.equal((await postAgent(agent.agentPort, 'status')).recording, false, 'a stray pause must not become a take');
+  await postAgent(agent.agentPort, 'start');
+  await postAgent(agent.agentPort, 'pause');
+  assert.equal((await postAgent(agent.agentPort, 'pause')).ignored, 'already_paused');
+  await postAgent(agent.agentPort, 'resume');
+  assert.equal((await postAgent(agent.agentPort, 'resume')).ignored, 'not_paused');
+  const types = agent.obsRequests.map((r) => r.type);
+  assert.equal(types.filter((x) => x === 'PauseRecord').length, 1);
+  assert.equal(types.filter((x) => x === 'ResumeRecord').length, 1);
+  const stopped = await postAgent(agent.agentPort, 'stop');
+  const occ = stopped.timing && stopped.timing.occupancy;
+  assert.ok(occ, 'stop result carries timing.occupancy');
+  assert.equal(stopped.timing.schema, 'capture-timing/1');
+  assert.equal(occ.pauses.length, 1);
+  assert.deepEqual(occ.ignored_commands.map((c) => c.outcome), ['already_paused', 'not_paused']);
+  assert.equal(occ.pauses_complete, true);
+});
+
+test('S08: resume brings the RTSP camera back before the master resumes, so the picture continues across the join', { timeout: 30000 }, async (t) => {
+  const agent = await startRtspAgent(t, { FAKE_RTSP_VIDEO_DELAY_MS: '400', FAKE_RTSP_FRAMES: '1' });
+  await postAgent(agent.agentPort, 'start');
+  touchTakeFiles(agent.recordDir);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  await postAgent(agent.agentPort, 'pause');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const before = Date.now();
+  await postAgent(agent.agentPort, 'resume');
+  assert.ok(Date.now() - before >= 350, 'resume waited for the camera video (' + (Date.now() - before) + ' ms)');
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  const stopped = await postAgent(agent.agentPort, 'stop');
+  const list = stopped.timing.cameras.cam1.segment_list;
+  assert.equal(list.length, 2);
+  assert.ok(list.every((s) => s.status === 'ok'), JSON.stringify(list));
+  const resume = stopped.timing.master.pauses[0];
+  assert.ok(list[1].anchor_ms <= resume.to_ms, 'camera video was back before the master resumed');
+  assert.equal(list[1].master_start_ms, Math.round(list[0].master_end_ms), 'no master time without this camera at the join');
+});
+
 test('a resume with no take starts nothing and does not fake a recording (post-TF48 audit)', { timeout: 8000 }, async (t) => {
   const agent = await startAgent(t);
   const before = agent.obsRequests.length;
