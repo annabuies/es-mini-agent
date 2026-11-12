@@ -296,7 +296,7 @@ agent_post() {
 
 # guard_busy <when>: returns only if it is safe to change runtimes.
 guard_busy() {
-  local when="$1" h st v q a pp
+  local when="$1" h st v q a pp outbox_dir
   if ! h="$(agent_health)"; then
     if [ ! -f "$PL" ]; then info "busy guard ($when): no agent installed and nothing on :$PORT (fresh Mini)"; return 0; fi
     if [ "$AGENT_DOWN_OK" = 1 ]; then warn "busy guard ($when): agent not answering on :$PORT; continuing (--agent-down-ok)"; return 0; fi
@@ -312,11 +312,25 @@ guard_busy() {
   q="$(printf '%s' "$st" | json_get uploads.queued)"
   a="$(printf '%s' "$st" | json_get uploads.active)"
   pp="$(printf '%s' "$st" | json_get uploads.proxies_pending)"
-  if [ "$q" != "__missing__" ]; then
-    [ "$q" = "0" ] || die "busy guard ($when): $q upload(s) still queued. Wait until they finish, then run this again."
-    [ "$a" = "null" ] || [ "$a" = "__missing__" ] || die "busy guard ($when): an upload is in progress. Wait until it finishes, then run this again."
-    [ "$pp" = "0" ] || [ "$pp" = "__missing__" ] || die "busy guard ($when): $pp watch copies still being made. Wait, then run this again."
-  fi
+  [ "$q" != "__missing__" ] && [ "$a" != "__missing__" ] && [ "$pp" != "__missing__" ] \
+    || die "busy guard ($when): upload state is not reported. Wait for a healthy agent or ask Anna."
+  [ "$q" = "0" ] || die "busy guard ($when): $q upload(s) still queued. Wait until they finish, then run this again."
+  [ "$a" = "null" ] || die "busy guard ($when): an upload is in progress. Wait until it finishes, then run this again."
+  [ "$pp" = "0" ] || die "busy guard ($when): $pp watch copies still being made. Wait, then run this again."
+  # A completed upload can still have an undelivered upload_confirmed webhook.
+  # The old runtime's outbox lives beside its upload state, including when a
+  # custom UPLOAD_STATE_DIR is set in the live plist. Never read or print its body.
+  outbox_dir="$("$PB" -c 'Print :EnvironmentVariables:UPLOAD_STATE_DIR' "$PL" 2>/dev/null || true)"
+  [ -n "$outbox_dir" ] || outbox_dir="$LIVE/.r2-uploads"
+  case "$outbox_dir" in /*) ;; *) outbox_dir="$LIVE/$outbox_dir" ;; esac
+  "$NODE_BIN" - "$outbox_dir/webhook-outbox.json" <<'NODE' || die "busy guard ($when): upload webhook outbox is pending or unreadable. Wait for confirmation or ask Anna."
+const fs = require('fs');
+let data;
+try { data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); }
+catch (e) { process.exit(e && e.code === 'ENOENT' ? 0 : 1); }
+const entries = Array.isArray(data) ? data : data && Array.isArray(data.entries) ? data.entries : null;
+process.exit(entries && entries.length === 0 ? 0 : 1);
+NODE
   ok "busy guard ($when): not recording, not paused, upload queue empty"
 }
 

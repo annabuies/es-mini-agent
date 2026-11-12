@@ -373,6 +373,26 @@ test('(b) v2 refuses while paused, with uploads queued, with an active upload, o
   }
 });
 
+test('R47: v2 refuses an undelivered or unreadable upload webhook outbox before changing the runtime', SKIP, async () => {
+  for (const payload of [
+    JSON.stringify({ version: 1, entries: [{ body: 'private confirmation payload' }] }),
+    '{not json',
+  ]) {
+    const sb = await sandbox();
+    try {
+      fs.writeFileSync(path.join(sb.oldDir, '.r2-uploads', 'webhook-outbox.json'), payload);
+      const before = treeHash(sb.home);
+      const result = await sb.run(V2, ['--yes'], sb.v2env());
+      assert.notEqual(result.code, 0);
+      assert.match(result.out, /upload webhook outbox is pending or unreadable/);
+      assert.equal(treeHash(sb.home), before, 'refusal changes no files');
+      assert.doesNotMatch(result.calls, /launchctl (un)?load/);
+      assert.doesNotMatch(result.out, /private confirmation payload/);
+      noSecrets(result.out);
+    } finally { await sb.close(); }
+  }
+});
+
 test('(b) v2 stops when a plist exists but the agent does not answer', SKIP, async () => {
   const sb = await sandbox();
   try {
