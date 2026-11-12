@@ -818,12 +818,12 @@ function createUploadQueue(opts) {
       }
       if (!st.isFile()) return true;
 
-      const plan = await planWatch({ cameraPath: job.filePath, masterPath: watch.masterPath || null, offsetS: Number.isFinite(watch.offsetS) ? watch.offsetS : null, allowHardware: watchHardware }, { ffprobeBin: resolveFfprobeBin });
+      const plan = await planWatch({ cameraPath: job.filePath, masterPath: watch.masterPath || null, offsetS: Number.isFinite(watch.offsetS) ? watch.offsetS : null, segments: Array.isArray(watch.segments) ? watch.segments : null, allowHardware: watchHardware }, { ffprobeBin: resolveFfprobeBin });
       if (plan.audio !== 'mix') console.warn('[upload-queue] WARN watch copy without audio key=' + job.key + ' reason=' + (!watch.masterPath ? 'no_master' : (plan.offsetS === null ? 'no_timing' : 'master_unreadable')));
       encodeStartedAt = Date.now();
       console.log('[upload-queue] watch encode start key=' + job.key + ' wait_ms=' + (job.watchQueuedAt ? encodeStartedAt - job.watchQueuedAt : -1)
         + ' pending=' + pendingProxyJobs.length + ' attempt=' + ((job.watchAttempts || 0) + 1) + ' preempts=' + (job.watchPreempts || 0));
-      const encodeArgs = (hardware) => watchArgs({ cameraPath: job.filePath, masterPath: watch.masterPath, masterTracks: plan.masterTracks, delayS: plan.delayS, outPath: tmpPath, hardware });
+      const encodeArgs = (hardware) => watchArgs({ cameraPath: job.filePath, masterPath: watch.masterPath, masterTracks: plan.masterTracks, delayS: plan.delayS, segments: plan.segments, outPath: tmpPath, hardware });
       encoder = plan.hardware ? 'hw' : 'sw';
       try {
         await runProxyFfmpeg(encodeArgs(plan.hardware));
@@ -851,6 +851,7 @@ function createUploadQueue(opts) {
       if (out.ok && Number.isFinite(out.durationS)) extra.duration_s = Math.round(out.durationS * 1000) / 1000;
       if (watch.recordedAt) extra.recorded_at = watch.recordedAt;
       if (plan.offsetS !== null) extra.offset_s = plan.offsetS;
+      if (plan.sync && plan.sync !== 'single') extra.watch_sync = plan.sync;
       await uploadRendition(job, tmpPath, streamKey, typeof webhookUrl === 'function' ? webhookUrl() : webhookUrl, extra);
       console.log('[upload-queue] watch copy confirmed ' + streamKey + ' audio=' + plan.audio + (plan.delayS !== null ? ' delay=' + plan.delayS.toFixed(3) + 's' : '')
         + ' encoder=' + encoder + ' encode_ms=' + encodeMs + ' upload_ms=' + (Date.now() - uploadStartedAt)

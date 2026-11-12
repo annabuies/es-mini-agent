@@ -156,9 +156,11 @@ function createRtspCapture(options) {
         const line = take.source + ' video back after ' + secs(gap) + ' (segment ' + seg.index + ', ' + seg.cause + ')';
         if (isResumeWait(seg, gap)) {
           take.resumeWaitMs += gap;
+          seg.resumeWaitMs += gap;
           log(line);
         } else {
           take.gapMs += gap;
+          seg.gapMs += gap;
           warn(line + (seg.cause === 'resume' ? '; a resume is expected within ' + secs(resumeGraceMs) + ', counted as lost' : ''));
         }
       }
@@ -170,6 +172,8 @@ function createRtspCapture(options) {
     const eq = line.indexOf('=');
     if (eq < 0) return;
     const key = line.slice(0, eq).trim();
+    // capture-timing/1: ffmpeg's last block ends "progress=end" (a clean exit): its frame count is final.
+    if (key === 'progress') { if (line.slice(eq + 1).trim() === 'end') seg.progressEnd = true; return; }
     const value = Number(line.slice(eq + 1).trim());
     if (!Number.isFinite(value)) return; // "N/A" until the first packet is muxed
     if (key === 'out_time_us' || key === 'frame') {
@@ -177,10 +181,16 @@ function createRtspCapture(options) {
       seg.progress[key] = value;
       const now = Date.now();
       if (value > 0 && (prev === undefined || value > prev)) onVideo(take, seg, now);
-      if (key === 'out_time_us' && value > 0 && seg.anchorSamples < ANCHOR_SAMPLES) {
+      if (key === 'out_time_us' && value > 0) {
         const anchor = now - value / 1000;
-        seg.anchorSamples += 1;
-        if (seg.anchorMs === null || anchor < seg.anchorMs) seg.anchorMs = anchor;
+        if (seg.anchorSamples < ANCHOR_SAMPLES) {
+          seg.anchorSamples += 1;
+          if (seg.anchorMs === null || anchor < seg.anchorMs) seg.anchorMs = anchor;
+        }
+        // The same estimate over the segment's LAST samples: end minus start = how far the
+        // camera's clock ran from the Mini's over the segment (capture-timing/1 clock_drift_ms).
+        seg.tailAnchors.push(anchor);
+        if (seg.tailAnchors.length > ANCHOR_SAMPLES) seg.tailAnchors.shift();
       }
     }
   }
@@ -201,6 +211,7 @@ function createRtspCapture(options) {
       index: take.segmentIndex, cause: cause || 'start', child, partPath,
       exited: false, code: null, signal: null, stderr: [], startedAt: now, exitedAt: null,
       firstVideoAt: null, lastVideoAt: null, progress: {}, anchorMs: null, anchorSamples: 0,
+      tailAnchors: [], progressEnd: false, gapMs: 0, resumeWaitMs: 0,
       lastSize: 0, lastGrowthAt: now, stalled: false,
       // Lost time is measured from the last video the previous segment muxed
       // (a reconnect) or from the resume itself (a pause is intentional). A
@@ -325,6 +336,44 @@ function createRtspCapture(options) {
       ? 'connected (stream header written) but no video packets within ' + window
       : 'no video from the camera within ' + window + ' (no stream header: never connected or no stream parameters)')
       + (tail ? '; stderr=' + tail : '');
+  }
+
+  /**
+   * capture-timing/1 record of one segment (one ffmpeg part). Positions in the
+   * joined file come from `frames` (final when progress_end) at the file's real
+   * frame rate, which only the agent's probe knows; out_time_ms is ffmpeg's own
+   * muxed duration as a cross-check. kept = the part is in the joined file (a part
+   * under MIN_PART_BYTES is dropped by the join and has no footage).
+   */
+  function segmentRecord(take, seg) {
+    const round = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v));
+    const anchor = seg.anchorMs !== null ? seg.anchorMs : seg.firstVideoAt;
+    const tail = seg.tailAnchors.length ? Math.min(...seg.tailAnchors) : null;
+    const bytes = fileSize(seg.partPath);
+    const frames = Number.isFinite(seg.progress.frame) ? seg.progress.frame : null;
+    const outTimeUs = Number.isFinite(seg.progress.out_time_us) ? seg.progress.out_time_us : null;
+    return {
+      index: seg.index,
+      id: take.source + '-s' + seg.index,
+      cause: seg.cause,
+      spawned_ms: round(seg.startedAt),
+      anchor_ms: round(anchor),
+      anchor_basis: seg.anchorMs !== null ? 'progress' : (seg.firstVideoAt !== null ? 'first_video' : null),
+      end_anchor_ms: round(tail),
+      clock_drift_ms: anchor !== null && tail !== null && seg.anchorMs !== null && seg.tailAnchors.length >= ANCHOR_SAMPLES && seg.anchorSamples >= ANCHOR_SAMPLES ? round(tail - seg.anchorMs) : null,
+      first_video_ms: round(seg.firstVideoAt),
+      last_video_ms: round(seg.lastVideoAt),
+      exited_ms: round(seg.exitedAt),
+      frames,
+      out_time_ms: outTimeUs !== null ? Math.round(outTimeUs / 1000) : null,
+      duration_basis: frames === null ? null : (seg.progressEnd ? 'progress_end' : 'progress_last'),
+      bytes,
+      kept: bytes >= MIN_PART_BYTES,
+      ended: seg.quitRequested ? 'quit' : (seg.exited ? 'dropped' : 'running'),
+      exit_code: seg.code === undefined ? null : seg.code,
+      gap_before_ms: round(seg.gapMs),
+      resume_wait_ms: round(seg.resumeWaitMs),
+    };
   }
 
   async function quitSegment(seg, force) {
@@ -470,13 +519,17 @@ function createRtspCapture(options) {
     if (last && last.gapFrom !== null && !take.paused) {
       // Never got video back before stop: the rest of the take is missing.
       const gap = Math.max(0, stoppedAt - last.gapFrom);
-      if (isResumeWait(last, gap)) take.resumeWaitMs += gap; else take.gapMs += gap;
+      if (isResumeWait(last, gap)) { take.resumeWaitMs += gap; last.resumeWaitMs += gap; } else { take.gapMs += gap; last.gapMs += gap; }
       last.gapFrom = null;
     } else if (!take.paused && last && last.exited && !last.quitRequested) {
       // Dropped and not back yet (reconnect pending, or given up).
-      take.gapMs += Math.max(0, stoppedAt - (last.lastVideoAt || last.exitedAt || stoppedAt));
+      const lost = Math.max(0, stoppedAt - (last.lastVideoAt || last.exitedAt || stoppedAt));
+      take.gapMs += lost;
+      take.tailLostMs = lost;
     }
     await Promise.all(take.segments.map((seg) => quitSegment(seg)));
+    // capture-timing/1: every segment as it was recorded, before the join renames or deletes its part.
+    const segmentList = take.segments.map((seg) => segmentRecord(take, seg));
     takes.delete(source);
     const base = String((stopOpts && stopOpts.finalBase) || take.stamp).replace(/[\/\\]/g, '_');
     let finalPath = path.join(take.dir, base + '.mp4');
@@ -488,6 +541,9 @@ function createRtspCapture(options) {
       joined = { ok: false, reason: 'rtsp_join_failed', detail: e && (e.message || String(e)) };
     }
     const summary = { segments: take.segments.length, restarts: take.restarts, gap_ms: Math.round(take.gapMs), resume_wait_ms: Math.round(take.resumeWaitMs), stalls: take.stalls };
+    summary.segment_list = segmentList;
+    summary.join = { method: joined.ok ? (segmentList.filter((s) => s.kept).length === 1 ? 'rename' : 'concat') : 'kept_parts', ok: !!joined.ok, parts: segmentList.filter((s) => s.kept).length };
+    if (take.tailLostMs) summary.tail_lost_ms = Math.round(take.tailLostMs);
     // When the file's t=0 reached the Mini (see ANCHOR_SAMPLES); falls back to
     // when video was first seen (coarser: progress lines come every 0.5 s).
     const first = take.segments[0];
@@ -562,4 +618,410 @@ function killOrphanedCaptures(recordDir, execImpl) {
   }
 }
 
-module.exports = { createRtspCapture, killOrphanedCaptures, isRtspCamera, rtspUrlForCamera, redactUrl, takeStamp, recordArgs, concatArgs };
+// ---------------------------------------------------------------------------
+// capture-timing/1 (ES unified next build, lane S08, 2026-11-12).
+// Kept in this module (already in modules.txt) so the install/self-update lists
+// need no new file.
+//
+// One take's timing, recorded as the take runs and built into the stop result's
+// `timing` block. The contract is PACK/contracts/capture-timing-v1.md in ab-wiki.
+//
+// Two clocks are kept apart on purpose:
+//   - OCCUPANCY (billing): when the room's master recording started and stopped
+//     and when it was paused, on the Mini's wall clock. S03's usage ledger reads
+//     `timing.occupancy`. Camera reconnects never appear there.
+//   - MEDIA (sync): where each camera segment sits on the master's timeline.
+//     OBS removes a paused interval from the master file (the file has no gap),
+//     and each RTSP pause/resume or reconnect is a new ffmpeg part joined without
+//     its gap, so ONE offset cannot hold after the first pause or drop. Every
+//     segment gets its own master position and offset here.
+//
+// THE SIGN is watch-rendition.js's: offset_s = camera_t - master_t for the same
+// moment (camera_t = master_t + offset_s). For segment 1 this is the old
+// "master t=0 minus camera t=0" value, unchanged.
+//
+// Nothing here talks to OBS, ffmpeg or the network: server.js reports what it
+// did and when, so every rule is testable with plain numbers.
+
+const SCHEMA = 'capture-timing/1';
+
+function int(ms) {
+  return Number.isFinite(ms) ? Math.round(ms) : null;
+}
+
+function iso(ms) {
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/** The moment an OBS request took effect: between request and answer, so the midpoint, ± half the round trip. */
+function effective(requestedMs, ackedMs) {
+  if (Number.isFinite(requestedMs) && Number.isFinite(ackedMs)) return { ms: (requestedMs + ackedMs) / 2, uncertainty_ms: Math.max(0, ackedMs - requestedMs) / 2 };
+  if (Number.isFinite(ackedMs)) return { ms: ackedMs, uncertainty_ms: null };
+  if (Number.isFinite(requestedMs)) return { ms: requestedMs, uncertainty_ms: null };
+  return { ms: null, uncertainty_ms: null };
+}
+
+/**
+ * The take's event recorder. server.js calls it at start, on every pause,
+ * resume and stop. Duplicate commands are recorded and never open or close an
+ * interval. `now` is injectable for tests.
+ */
+function createTakeTiming(options) {
+  const opts = options || {};
+  const now = typeof opts.now === 'function' ? opts.now : Date.now;
+  const t = {
+    sessionRef: opts.sessionRef === undefined ? null : opts.sessionRef,
+    sourceVersion: opts.sourceVersion || null,
+    master: { active: opts.masterActive !== false, requested_ms: null, responded_ms: null, ok: null },
+    stop: { requested_ms: null, acked_ms: null, ok: null, command_id: null },
+    pauses: [],
+    commands: [],
+    paused: false,
+    stopped: false,
+    seq: 0,
+  };
+
+  function log(op, commandId, outcome) {
+    t.seq += 1;
+    const entry = { seq: t.seq, op, command_id: commandId === undefined ? null : commandId, received_ms: int(now()), outcome };
+    t.commands.push(entry);
+    return entry;
+  }
+
+  return {
+    get paused() { return t.paused; },
+    get stopped() { return t.stopped; },
+    raw: () => t,
+    masterStartRequested(ms) { t.master.requested_ms = int(Number.isFinite(ms) ? ms : now()); },
+    masterStartResponded(ms, ok) { t.master.responded_ms = int(Number.isFinite(ms) ? ms : now()); t.master.ok = ok !== false; },
+    start(commandId) { log('start', commandId, 'applied'); },
+
+    /** A pause. Returns the interval to finish with pauseApplied, or null if it changes nothing. */
+    pauseBegin(commandId) {
+      if (t.stopped) { log('pause', commandId, 'no_take'); return null; }
+      if (t.paused) { log('pause', commandId, 'already_paused'); return null; }
+      const cmd = log('pause', commandId, 'applied');
+      t.paused = true;
+      const p = {
+        index: t.pauses.length + 1, pause_command_id: cmd.command_id, pause_requested_ms: cmd.received_ms,
+        pause_master_requested_ms: null, pause_applied_ms: null, pause_ok: null, pause_error: null,
+        resume_command_id: null, resume_requested_ms: null, resume_master_requested_ms: null, resume_applied_ms: null, resume_ok: null, resume_error: null,
+        closed_by: null, vendor: {},
+      };
+      t.pauses.push(p);
+      return p;
+    },
+    /** The master PauseRecord answer (ok false = it failed or OBS was unreachable) and each Source Record camera's. */
+    pauseApplied(p, info) {
+      if (!p) return;
+      const i = info || {};
+      p.pause_master_requested_ms = int(i.masterRequestedMs);
+      p.pause_applied_ms = int(Number.isFinite(i.masterAckedMs) ? i.masterAckedMs : now());
+      p.pause_ok = i.ok !== false;
+      p.pause_error = i.error || null;
+      for (const [source, v] of Object.entries(i.vendor || {})) {
+        p.vendor[source] = Object.assign(p.vendor[source] || {}, { pause_requested_ms: int(v.requestedMs), pause_acked_ms: int(v.ackedMs), pause_ok: v.ok !== false });
+      }
+    },
+    resumeBegin(commandId) {
+      if (t.stopped) { log('resume', commandId, 'no_take'); return null; }
+      if (!t.paused) { log('resume', commandId, 'not_paused'); return null; }
+      const cmd = log('resume', commandId, 'applied');
+      t.paused = false;
+      const p = t.pauses[t.pauses.length - 1];
+      p.resume_command_id = cmd.command_id;
+      p.resume_requested_ms = cmd.received_ms;
+      p.closed_by = 'resume';
+      return p;
+    },
+    resumeApplied(p, info) {
+      if (!p) return;
+      const i = info || {};
+      p.resume_master_requested_ms = int(i.masterRequestedMs);
+      p.resume_applied_ms = int(Number.isFinite(i.masterAckedMs) ? i.masterAckedMs : now());
+      p.resume_ok = i.ok !== false;
+      p.resume_error = i.error || null;
+      for (const [source, v] of Object.entries(i.vendor || {})) {
+        p.vendor[source] = Object.assign(p.vendor[source] || {}, { resume_requested_ms: int(v.requestedMs), resume_acked_ms: int(v.ackedMs), resume_ok: v.ok !== false });
+      }
+    },
+    stopBegin(commandId) {
+      log('stop', commandId, t.stopped ? 'no_take' : 'applied');
+      t.stop.requested_ms = int(now());
+      t.stop.command_id = commandId === undefined ? null : commandId;
+    },
+    stopApplied(info) {
+      const i = info || {};
+      t.stop.acked_ms = int(Number.isFinite(i.ackedMs) ? i.ackedMs : now());
+      t.stop.ok = i.ok !== false;
+      const open = t.pauses[t.pauses.length - 1];
+      if (t.paused && open && !open.closed_by) open.closed_by = 'stop';
+      t.stopped = true;
+    },
+  };
+}
+
+/** Union length of [a, b] intervals clamped to [lo, hi]. */
+function unionMs(intervals, lo, hi) {
+  const xs = intervals
+    .map(([a, b]) => [Math.max(lo, a), Math.min(hi, b)])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let cur = null;
+  for (const [a, b] of xs) {
+    if (!cur || a > cur[1]) { if (cur) total += cur[1] - cur[0]; cur = [a, b]; } else cur[1] = Math.max(cur[1], b);
+  }
+  if (cur) total += cur[1] - cur[0];
+  return total;
+}
+
+/**
+ * timing.occupancy for S03 (terms-usage/1): room truth for billing. Only pauses
+ * that changed state are listed; a failed OBS pause is listed with applied_ok
+ * false and makes pauses_complete false (pause-excluded billing then reconciles).
+ */
+function buildOccupancy(raw, startMs, startBasis) {
+  const t = raw;
+  const endMs = Number.isFinite(t.stop.acked_ms) && t.stop.ok !== false ? t.stop.acked_ms : null;
+  const endBasis = endMs !== null ? 'stop_record_response' : (Number.isFinite(t.stop.requested_ms) ? 'stop_requested' : null);
+  let complete = t.master.active && Number.isFinite(startMs) && endMs !== null;
+  const pauses = t.pauses.map((p) => {
+    if (p.pause_ok !== true) complete = false;
+    if (p.closed_by === 'resume' && p.resume_ok !== true) complete = false;
+    if (!p.closed_by) complete = false;
+    return {
+      index: p.index,
+      pause_command_id: p.pause_command_id,
+      pause_requested_ms: int(p.pause_requested_ms),
+      pause_applied_ms: int(p.pause_applied_ms),
+      applied_ok: p.pause_ok === true && (p.closed_by !== 'resume' || p.resume_ok === true),
+      resume_command_id: p.closed_by === 'resume' ? p.resume_command_id : null,
+      resume_requested_ms: p.closed_by === 'resume' ? int(p.resume_requested_ms) : null,
+      resume_applied_ms: p.closed_by === 'resume' ? int(p.resume_applied_ms) : null,
+      closed_by: p.closed_by || null,
+    };
+  });
+  const lastPause = t.pauses[t.pauses.length - 1];
+  const known = Number.isFinite(startMs) && endMs !== null;
+  const paused = known
+    ? unionMs(pauses.map((p) => [p.pause_applied_ms, p.closed_by === 'resume' ? p.resume_applied_ms : endMs]), startMs, endMs)
+    : null;
+  return {
+    session_ref: t.sessionRef === undefined ? null : t.sessionRef,
+    clock: 'mini_wall_ms',
+    start_ms: int(startMs),
+    start_basis: Number.isFinite(startMs) ? startBasis : null,
+    end_ms: endMs,
+    end_basis: endBasis,
+    pauses,
+    paused_ms: paused === null ? null : int(paused),
+    elapsed_ms: known ? int(endMs - startMs) : null,
+    active_ms: known ? int(endMs - startMs - paused) : null,
+    stopped_while_paused: !!(lastPause && lastPause.closed_by === 'stop'),
+    pauses_complete: !!complete,
+    ignored_commands: t.commands.filter((c) => c.outcome !== 'applied').map((c) => ({ op: c.op, command_id: c.command_id, received_ms: c.received_ms, outcome: c.outcome })),
+  };
+}
+
+/**
+ * The master's MEDIA pauses: when each pause and resume took effect in OBS, so
+ * the gap OBS removed from the master file. Only pauses OBS confirmed count; a
+ * failed one is reported and marks the media clock unknown after it.
+ */
+function mediaPauses(raw) {
+  return raw.pauses.map((p) => {
+    const pe = effective(p.pause_master_requested_ms, p.pause_applied_ms);
+    const re = p.closed_by === 'resume' ? effective(p.resume_master_requested_ms, p.resume_applied_ms) : { ms: null, uncertainty_ms: null };
+    return {
+      index: p.index,
+      from_ms: pe.ms,
+      to_ms: re.ms,
+      confirmed: p.pause_ok === true && (p.closed_by !== 'resume' || p.resume_ok === true),
+      uncertainty_ms: Number.isFinite(pe.uncertainty_ms) && Number.isFinite(re.uncertainty_ms) ? pe.uncertainty_ms + re.uncertainty_ms : null,
+      closed_by: p.closed_by || null,
+    };
+  });
+}
+
+/**
+ * Master media position (ms into the master file) of a wall-clock moment.
+ * Returns { pos_ms, in_pause, unknown } — unknown when an unconfirmed pause lies
+ * before the moment (the gap OBS removed is not known).
+ */
+function masterPosAt(wallMs, masterStartMs, pauses) {
+  if (!Number.isFinite(wallMs) || !Number.isFinite(masterStartMs)) return { pos_ms: null, in_pause: false, unknown: true };
+  let removed = 0;
+  for (const p of pauses) {
+    if (!Number.isFinite(p.from_ms) || p.from_ms > wallMs) break;
+    if (!p.confirmed) return { pos_ms: null, in_pause: false, unknown: true };
+    if (!Number.isFinite(p.to_ms) || p.to_ms > wallMs) {
+      // The moment is inside this pause (or after a stop while paused): the master is frozen at the pause.
+      return { pos_ms: p.from_ms - masterStartMs - removed, in_pause: true, unknown: false };
+    }
+    removed += p.to_ms - p.from_ms;
+  }
+  return { pos_ms: wallMs - masterStartMs - removed, in_pause: false, unknown: false };
+}
+
+/** RTSP camera: one entry per ffmpeg part, positioned on the joined file and on the master. */
+function rtspSegments(source, rtsp, masterStartMs, pauses, adjustMs) {
+  const list = Array.isArray(rtsp.segment_list) ? rtsp.segment_list : [];
+  let cameraPos = 0;
+  let cameraPosKnown = true;
+  return list.map((s) => {
+    const seg = {
+      index: s.index, id: s.id || (source + '-s' + s.index), cause: s.cause,
+      kept: !!s.kept, anchor_ms: int(s.anchor_ms), anchor_basis: s.anchor_basis || null,
+      first_video_ms: int(s.first_video_ms), last_video_ms: int(s.last_video_ms),
+      frames: Number.isFinite(s.frames) ? s.frames : null, out_time_ms: int(s.out_time_ms),
+      duration_basis: s.duration_basis || null, bytes: Number.isFinite(s.bytes) ? s.bytes : null,
+      ended: s.ended || null, gap_before_ms: int(s.gap_before_ms), resume_wait_ms: int(s.resume_wait_ms),
+      clock_drift_ms: int(s.clock_drift_ms),
+      camera_start_ms: null, master_start_ms: null, master_end_ms: null, offset_s: null, status: 'unknown', reason: null,
+    };
+    if (!seg.kept) {
+      seg.status = 'no_footage';
+      seg.reason = 'part has no video (dropped by the join)';
+      return seg;
+    }
+    seg.camera_start_ms = cameraPosKnown ? int(cameraPos) : null;
+    if (Number.isFinite(seg.out_time_ms) && cameraPosKnown) cameraPos += seg.out_time_ms;
+    else cameraPosKnown = false;
+    if (seg.camera_start_ms === null) { seg.reason = 'an earlier part has no known duration'; return seg; }
+    if (!Number.isFinite(seg.anchor_ms)) { seg.reason = 'no first-packet time for this part'; return seg; }
+    // Reference moment: the part's t=0, or the master's resume if the camera came back first.
+    const resumeAfter = pauses.find((p) => Number.isFinite(p.from_ms) && p.from_ms <= seg.anchor_ms && (!Number.isFinite(p.to_ms) || p.to_ms > seg.anchor_ms));
+    const refMs = resumeAfter && Number.isFinite(resumeAfter.to_ms) ? resumeAfter.to_ms : seg.anchor_ms;
+    const pos = masterPosAt(refMs, masterStartMs, pauses);
+    if (pos.unknown) { seg.reason = 'an earlier master pause was not confirmed by OBS'; return seg; }
+    if (pos.in_pause) { seg.reason = 'part started while the master was paused and never resumed'; return seg; }
+    const camAtRef = seg.camera_start_ms + (refMs - seg.anchor_ms);
+    // Footage from before the master resumed has no master counterpart: the segment's
+    // master range starts at the reference moment, never overlapping the previous part.
+    seg.master_start_ms = int(pos.pos_ms);
+    // The part's footage ends here on the master timeline; master time after it (the next
+    // resume wait or reconnect outage) has NO footage from this camera.
+    seg.master_end_ms = Number.isFinite(seg.out_time_ms) ? int(pos.pos_ms + seg.out_time_ms - (refMs - seg.anchor_ms)) : null;
+    // A part that ran on past the master's next pause (ffmpeg quits after PauseRecord): the
+    // tail has no master counterpart, so the range ends at the pause.
+    const nextPause = pauses.find((p) => Number.isFinite(p.from_ms) && p.from_ms > refMs);
+    if (nextPause && seg.master_end_ms !== null) {
+      const cap = masterPosAt(nextPause.from_ms, masterStartMs, pauses);
+      if (!cap.unknown && Number.isFinite(cap.pos_ms) && cap.pos_ms < seg.master_end_ms) { seg.master_end_ms = int(cap.pos_ms); seg.tail_after_pause_ms = int(pos.pos_ms + seg.out_time_ms - (refMs - seg.anchor_ms) - cap.pos_ms); }
+    }
+    seg.offset_s = Math.round((camAtRef - pos.pos_ms + (adjustMs || 0))) / 1000;
+    seg.status = 'ok';
+    return seg;
+  });
+}
+
+/**
+ * Source Record camera: one continuous file that OBS pauses with the master.
+ * Its offset changes at each pause by (master gap - camera gap), from the
+ * vendor and master pause/resume times. Basis is coarse (record_start).
+ */
+function sourceRecordSegments(source, cam, raw, masterStartMs, pauses, adjustMs) {
+  const out = [];
+  const startMs = cam.started_ms;
+  let base = Number.isFinite(masterStartMs) && Number.isFinite(startMs) ? (masterStartMs - startMs) : null;
+  let known = base !== null;
+  let reason = known ? null : 'no camera start time';
+  out.push({ index: 1, id: source + '-s1', cause: 'start', master_start_ms: 0, offset_s: known ? Math.round(base + (adjustMs || 0)) / 1000 : null, status: known ? 'ok' : 'unknown', reason });
+  raw.pauses.forEach((p, i) => {
+    if (p.closed_by !== 'resume') return;
+    const v = p.vendor[source] || {};
+    const mp = pauses[i];
+    const vp = effective(v.pause_requested_ms, v.pause_acked_ms);
+    const vr = effective(v.resume_requested_ms, v.resume_acked_ms);
+    if (!(mp && mp.confirmed && v.pause_ok === true && v.resume_ok === true && Number.isFinite(vp.ms) && Number.isFinite(vr.ms))) {
+      known = false;
+      reason = 'pause ' + p.index + ': the camera or master pause/resume was not confirmed';
+    } else if (known) {
+      base += (mp.to_ms - mp.from_ms) - (vr.ms - vp.ms);
+    }
+    const pos = masterPosAt(mp && mp.to_ms, masterStartMs, pauses);
+    out.push({ index: out.length + 1, id: source + '-s' + (out.length + 1), cause: 'resume', master_start_ms: pos.unknown ? null : int(pos.pos_ms), offset_s: known ? Math.round(base + (adjustMs || 0)) / 1000 : null, status: known ? 'ok' : 'unknown', reason: known ? null : reason });
+  });
+  return out;
+}
+
+/**
+ * The take's `timing` block. Keeps every field the old block had (obs_start_*,
+ * adjust_ms, cameras.<src>.first_packet_at/basis/offset_s/segments/sync) so older
+ * readers keep working; adds schema, occupancy, master media pauses and
+ * cameras.<src>.segment_list.
+ */
+function buildCaptureTiming(input) {
+  const i = input || {};
+  const timing = i.timing;
+  if (!timing) return null;
+  const raw = i.takeTiming ? i.takeTiming.raw() : null;
+  const rtspBySource = i.rtspBySource || new Map();
+  const recordStarted = i.recordStarted;
+  const adjustMs = Number(i.adjustMs) || 0;
+  const offsetFromTiming = i.offsetFromTiming;
+  const eventMs = recordStarted && Number.isFinite(recordStarted.recordStartedAtMs) ? recordStarted.recordStartedAtMs : null;
+  const masterMs = eventMs !== null ? eventMs : timing.obs_start_responded_ms;
+  const startBasis = eventMs !== null ? 'record_started_event' : (Number.isFinite(timing.obs_start_responded_ms) ? 'start_record_response' : null);
+  const out = {
+    obs_start_at: iso(masterMs),
+    obs_start_basis: startBasis,
+    obs_start_requested_at: iso(timing.obs_start_requested_ms),
+    obs_start_responded_at: iso(timing.obs_start_responded_ms),
+    cameras: {},
+  };
+  if (adjustMs) out.adjust_ms = adjustMs;
+  const pauses = raw ? mediaPauses(raw) : [];
+  if (raw) {
+    out.schema = SCHEMA;
+    out.source_version = raw.sourceVersion;
+    out.clock = 'mini_wall_ms';
+    out.occupancy = buildOccupancy(raw, masterMs, startBasis);
+    out.master = {
+      start_ms: int(masterMs),
+      media_clock: 'obs_pause_removes_gap',
+      pauses: pauses.map((p) => ({ index: p.index, from_ms: int(p.from_ms), to_ms: int(p.to_ms), confirmed: p.confirmed, uncertainty_ms: p.uncertainty_ms === null ? null : Math.round(p.uncertainty_ms), closed_by: p.closed_by })),
+    };
+    out.commands = raw.commands.slice();
+  }
+  for (const [source, cam] of Object.entries(timing.cameras || {})) {
+    const rtsp = rtspBySource.get(source);
+    let firstMs = cam.started_ms;
+    let basis = cam.basis;
+    if (rtsp && Number.isFinite(rtsp.first_packet_ms)) {
+      firstMs = rtsp.first_packet_ms;
+      basis = rtsp.first_packet_basis === 'progress' ? 'rtsp_progress' : 'rtsp_first_video';
+    }
+    const entry = {
+      first_packet_at: iso(firstMs), basis: basis || null,
+      offset_s: Number.isFinite(masterMs) && typeof offsetFromTiming === 'function' ? offsetFromTiming({ masterStartMs: masterMs, cameraStartMs: firstMs, adjustMs }) : null,
+    };
+    if (rtsp && Number.isFinite(rtsp.segments) && rtsp.segments > 1) {
+      // Legacy readers: the top-level offset_s holds for the first segment only.
+      entry.segments = rtsp.segments;
+      entry.sync = 'first_segment';
+    }
+    if (raw) {
+      if (rtsp) {
+        entry.capture = 'rtsp';
+        entry.segment_list = rtspSegments(source, rtsp, masterMs, pauses, adjustMs);
+        entry.join = rtsp.join || null;
+        if (Number.isFinite(rtsp.tail_lost_ms)) entry.tail_lost_ms = rtsp.tail_lost_ms;
+      } else {
+        entry.capture = 'source_record';
+        entry.segment_list = sourceRecordSegments(source, cam, raw, masterMs, pauses, adjustMs);
+      }
+      entry.timing_status = entry.segment_list.length && entry.segment_list.every((s) => s.status === 'ok' || s.status === 'no_footage') ? 'per_segment' : 'incomplete';
+      // `sync` stays 'first_segment' for legacy readers of offset_s; segment_list is the per-segment truth.
+    }
+    out.cameras[source] = entry;
+  }
+  return out;
+}
+
+module.exports = {
+  createRtspCapture, killOrphanedCaptures, isRtspCamera, rtspUrlForCamera, redactUrl, takeStamp, recordArgs, concatArgs,
+  // capture-timing/1
+  CAPTURE_TIMING_SCHEMA: SCHEMA, createTakeTiming, buildCaptureTiming, buildOccupancy, masterPosAt, mediaPauses, unionMs, effective,
+};

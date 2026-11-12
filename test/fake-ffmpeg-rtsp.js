@@ -60,7 +60,8 @@ setTimeout(() => {
     setInterval(() => {
       outTimeUs += 50000;
       if (process.env.FAKE_RTSP_PROGRESS_ONLY !== '1') fs.appendFileSync(out, Buffer.alloc(32 * 1024, 7));
-      if (progress) process.stdout.write('frame=0\nout_time_us=' + outTimeUs + '\nprogress=continue\n');
+      // FAKE_RTSP_FRAMES=1 (capture-timing/1 tests): a real frame count at 30 fps.
+      if (progress) process.stdout.write('frame=' + (process.env.FAKE_RTSP_FRAMES === '1' ? Math.round(outTimeUs * 30 / 1e6) : 0) + '\nout_time_us=' + outTimeUs + '\nprogress=continue\n');
     }, 50);
   }, Number(process.env.FAKE_RTSP_VIDEO_DELAY_MS) || 0);
 }, 20);
@@ -75,6 +76,9 @@ if (marker && !fs.existsSync(marker)) {
 }
 
 process.stdin.on('data', (chunk) => {
-  if (String(chunk).includes('q')) setTimeout(() => process.exit(0), 10);
+  if (!String(chunk).includes('q')) return;
+  // Like ffmpeg on a clean quit: one last progress block ending progress=end.
+  if (progress && process.env.FAKE_RTSP_FRAMES === '1' && outTimeUs !== null) process.stdout.write('frame=' + Math.round(outTimeUs * 30 / 1e6) + '\nout_time_us=' + outTimeUs + '\nprogress=end\n');
+  setTimeout(() => process.exit(0), 10);
 });
 setInterval(() => {}, 1000);

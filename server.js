@@ -25,7 +25,7 @@ const { createAutoStop } = require('./auto-stop');
 const { readGolden, restoreCameras, snapshotCameras, writeGolden } = require('./cam-settings');
 const { sampleDiskUsage } = require('./disk-usage');
 const { describePower, readPowerConfig, runPower } = require('./power');
-const { createRtspCapture, isRtspCamera, killOrphanedCaptures, rtspUrlForCamera } = require('./rtsp-capture');
+const { buildCaptureTiming, createRtspCapture, createTakeTiming, isRtspCamera, killOrphanedCaptures, rtspUrlForCamera } = require('./rtsp-capture');
 const { checkTake } = require('./take-health');
 const { createAudioMonitor, unknownAudio } = require('./audio-check');
 const { describeAudioHealth, startMasterAudioAnalysis } = require('./audio-health');
@@ -192,6 +192,8 @@ const state = {
   default_look: null,
   // This take's capture timing (wall-clock ms): master StartRecord and each camera's start.
   timing: null,
+  // capture-timing/1: this take's pause/resume/stop events and command identities (rtsp-capture.js).
+  takeTiming: null,
 };
 const r2Tests = new Map();
 let obsClient = null;
@@ -1396,36 +1398,11 @@ function maybeAudioCheck(context, minAgeMs) {
  * master's audio so it lines up with that camera's file (watch-rendition.js
  * explains the sign): master t=0 minus camera t=0, plus WATCH_AV_ADJUST_MS.
  */
-function buildTiming(timing, rtspBySource, recordStarted) {
-  if (!timing) return null;
-  const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
-  const eventMs = recordStarted && Number.isFinite(recordStarted.recordStartedAtMs) ? recordStarted.recordStartedAtMs : null;
-  const masterMs = eventMs !== null ? eventMs : timing.obs_start_responded_ms;
-  const out = {
-    obs_start_at: iso(masterMs),
-    obs_start_basis: eventMs !== null ? 'record_started_event' : (Number.isFinite(timing.obs_start_responded_ms) ? 'start_record_response' : null),
-    obs_start_requested_at: iso(timing.obs_start_requested_ms),
-    obs_start_responded_at: iso(timing.obs_start_responded_ms),
-    cameras: {},
-  };
-  if (WATCH_AV_ADJUST_MS) out.adjust_ms = WATCH_AV_ADJUST_MS;
-  for (const [source, cam] of Object.entries(timing.cameras || {})) {
-    const rtsp = rtspBySource && rtspBySource.get(source);
-    let firstMs = cam.started_ms;
-    let basis = cam.basis;
-    if (rtsp && Number.isFinite(rtsp.first_packet_ms)) {
-      firstMs = rtsp.first_packet_ms;
-      basis = rtsp.first_packet_basis === 'progress' ? 'rtsp_progress' : 'rtsp_first_video';
-    }
-    const entry = { first_packet_at: iso(firstMs), basis: basis || null, offset_s: Number.isFinite(masterMs) ? offsetFromTiming({ masterStartMs: masterMs, cameraStartMs: firstMs, adjustMs: WATCH_AV_ADJUST_MS }) : null };
-    if (rtsp && Number.isFinite(rtsp.segments) && rtsp.segments > 1) {
-      // Pauses and reconnects join segments without their gaps: the offset holds for the first one.
-      entry.segments = rtsp.segments;
-      entry.sync = 'first_segment';
-    }
-    out.cameras[source] = entry;
-  }
-  return out;
+function buildTiming(timing, rtspBySource, recordStarted, takeTiming) {
+  // capture-timing/1 (rtsp-capture.js): the old fields unchanged, plus occupancy for
+  // billing and a per-segment offset for every camera (the first offset no longer
+  // stands in for the segments after a pause or reconnect).
+  return buildCaptureTiming({ timing, takeTiming, rtspBySource, recordStarted, adjustMs: WATCH_AV_ADJUST_MS, offsetFromTiming });
 }
 
 /** This take's Source Record file: the newest in the camera folder, written since the take began. */
@@ -1504,14 +1481,14 @@ let autoStop = null;
 //   - a Stop tagged auto_stop_for runs only on that exact take; anything else is refused
 //     without touching the recording (never stop a later take);
 //   - a successful Start arms the take's deadline, a Stop or Cancel clears it.
-async function handleOp(op, body) {
+async function handleOp(op, body, ctx) {
   const ref = state.sessionRef;
   const tagged = op === 'stop' && body && typeof body.auto_stop_for === 'string' ? body.auto_stop_for : null;
   if (tagged !== null && (!(state.recording || state.paused) || ref !== tagged)) {
     console.warn(`[es-mini-agent] auto-stop: refused a Stop for ${tagged} (recording ${state.sessionRef || 'nothing'})`);
     return { ok: false, reason: 'stale_auto_stop', recording: !!(state.recording || state.paused) };
   }
-  const result = await handleOpCore(op, body);
+  const result = await handleOpCore(op, body, ctx || {});
   if (autoStop && result && result.ok === true) {
     if (op === 'start') autoStop.arm(state.sessionRef, body && body.auto_stop_at);
     else if (op === 'stop' || op === 'cancel') autoStop.disarm(ref);
@@ -1523,7 +1500,9 @@ async function handleOp(op, body) {
   return result;
 }
 
-async function handleOpCore(op, body) {
+async function handleOpCore(op, body, ctx) {
+  // capture-timing/1: which command this op is (relay record_commands id), when there is one.
+  const commandId = ctx && ctx.commandId !== undefined ? ctx.commandId : (body && typeof body.command_id === 'string' ? body.command_id : null);
   if (op === 'cam_snapshot') {
     if (!state.cameras.length) return { ok: false, reason: 'no_cameras' };
     if (!PTZ_CREDENTIALS) return { ok: false, reason: 'auth_required' };
@@ -1740,6 +1719,10 @@ async function handleOpCore(op, body) {
     state.sessionRef = sessionValue(body && body.session_ref);
     state.clientCode = sessionValue(body && body.client_code);
     state.timing = timing;
+    state.takeTiming = createTakeTiming({ sessionRef: state.sessionRef, sourceVersion: AGENT_VERSION, masterActive: MASTER_RECORD });
+    state.takeTiming.start(commandId);
+    state.takeTiming.masterStartRequested(timing.obs_start_requested_ms);
+    state.takeTiming.masterStartResponded(timing.obs_start_responded_ms, MASTER_RECORD);
     restorePreviewAfterPark(parkedPreview, CAM1_PARK_RESTORE_MS);
     const fellBack = fallbackSources(capture);
     if (fellBack.length) console.warn('[es-mini-agent] [take] WARN take started with Source Record FALLBACK for ' + fellBack.join(',') + ' (configured for RTSP)');
@@ -1765,6 +1748,7 @@ async function handleOpCore(op, body) {
     const rtspList = sources.filter(isRtspSession);
     const obsSources = sources.filter((source) => !rtspList.includes(source));
     let response = { ok: true, saved: false };
+    if (state.takeTiming) state.takeTiming.stopBegin(commandId);
     try {
       let stopResults;
       let masterStop = { success: !masterWasActive, outputPath: null };
@@ -1778,7 +1762,7 @@ async function handleOpCore(op, body) {
         const masterStopCall = masterWasActive
           ? client.request('StopRecord').then((result) => {
             const error = masterResponseError(result, 'stop_record_failed');
-            return { success: !error, outputPath: obsResponseData(result).outputPath || null, error };
+            return { success: !error, outputPath: obsResponseData(result).outputPath || null, error, ackedMs: Date.now() };
           }).catch((e) => ({ success: false, outputPath: null, error: e && (e.message || String(e)) || 'stop_record_failed' }))
           : Promise.resolve(masterStop);
         // RTSP files are named after the master's, so they finish once it has stopped.
@@ -1836,7 +1820,8 @@ async function handleOpCore(op, body) {
         audioHealth = waited || { level: 'unknown', codes: [], tracks: [], identical_pairs: [], pending: true };
         if (!waited) audioAnalysis = analysis;
       }
-      const timingBlock = buildTiming(state.timing, rtspBySource, takeAudio);
+      if (state.takeTiming) state.takeTiming.stopApplied({ ackedMs: masterStop.ackedMs, ok: masterWasActive && masterStop.success && Number.isFinite(masterStop.ackedMs) });
+      const timingBlock = buildTiming(state.timing, rtspBySource, takeAudio, state.takeTiming);
       const recordedAt = (timingBlock && timingBlock.obs_start_at) || (takeStartedAt ? new Date(takeStartedAt).toISOString() : null);
       const audioMeta = audioHealth && !audioHealth.pending ? { audio_health: audioHealth, audio_level: audioHealth.level, audio_codes: audioHealth.codes } : {};
       const verdicts = check ? check.cameras : {};
@@ -1890,6 +1875,8 @@ async function handleOpCore(op, body) {
             const camTiming = timingBlock && timingBlock.cameras[f.source];
             // What this camera's watch copy needs: the master (mic tracks) and its offset.
             const watch = { masterPath: watchMaster, offsetS: camTiming && Number.isFinite(camTiming.offset_s) ? camTiming.offset_s : null, recordedAt };
+            // capture-timing/1: after a pause or reconnect the watch copy's mix is placed per segment.
+            if (camTiming && Array.isArray(camTiming.segment_list) && camTiming.segment_list.length > 1) watch.segments = camTiming.segment_list;
             if (!f.filePath) {
               console.warn('[es-mini-agent] ' + f.source + ' has no file to upload: ' + (entry.reason || 'unknown'));
               uploadQueue.reportMissingCamera({ source: f.source, sessionRef, fileName: masterBase || (f.source + '.mp4'), meta }).catch(() => {});
@@ -1954,6 +1941,7 @@ async function handleOpCore(op, body) {
       state.rtspSources = [];
       state.capture = {};
       state.timing = null;
+      state.takeTiming = null;
       state.takeStartedAt = null;
       state.masterActive = false;
       state.sessionRef = null;
@@ -2014,6 +2002,7 @@ async function handleOpCore(op, body) {
       state.rtspSources = [];
       state.capture = {};
       state.timing = null;
+      state.takeTiming = null;
       state.takeStartedAt = null;
       state.masterActive = false;
       state.sessionRef = null;
@@ -2192,29 +2181,54 @@ async function handleOpCore(op, body) {
     }
   }
   if (op === 'pause') {
-    if (!state.recording) {
-      console.warn(`[es-mini-agent] WARN: pause called while not recording (demo-safe: returning ok).`);
+    if (!state.recording && !state.paused) {
+      // S08: a stray or retried pause with no take used to set paused=true with nothing
+      // recording, which then read as a live take (busy guards, isTakeLive). Demo-safe ok, no state.
+      console.warn(`[es-mini-agent] WARN: pause called while not recording (demo-safe: returning ok, nothing paused).`);
+      return { ok: true, paused: false, recording: false, ignored: 'no_take' };
     }
+    // S08: a repeated pause (rapid double tap, relay retry) changes nothing: no second
+    // ffmpeg quit, no second PauseRecord, no second pause interval.
+    const interval = state.takeTiming ? state.takeTiming.pauseBegin(commandId) : null;
+    if (state.takeTiming && !interval) return { ok: true, paused: true, ignored: 'already_paused' };
+    if (!state.takeTiming && state.paused) return { ok: true, paused: true, ignored: 'already_paused' };
 
     const pauseSources = sessionSources();
-    for (const r of await Promise.all(pauseSources.filter(isRtspSession).map((source) => rtspCapture.pause(source)))) {
-      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp pause failed:', r.reason || 'unknown');
-    }
+    const applied = { ok: !state.masterActive ? false : null, error: state.masterActive ? null : 'master_not_recording', vendor: {} };
     try {
       const client = await getObsClient();
-      const pauseResults = await Promise.all(pauseSources.filter((source) => !isRtspSession(source)).map((source) => callVendor(client, 'record_pause', source)));
+      const obsPauseSources = pauseSources.filter((source) => !isRtspSession(source));
+      const pauseResults = await Promise.all(obsPauseSources.map(async (source) => {
+        const requestedMs = Date.now();
+        const result = await callVendor(client, 'record_pause', source);
+        applied.vendor[source] = { requestedMs, ackedMs: Date.now(), ok: !!result.success };
+        return result;
+      }));
       const failed = pauseResults.find((result) => !result.success);
       if (failed) {
         console.warn('[es-mini-agent] WARN: OBS pause vendor call failed:', failed.error || 'vendor_error');
       }
       if (state.masterActive) {
+        applied.masterRequestedMs = Date.now();
         const paused = await client.request('PauseRecord');
+        applied.masterAckedMs = Date.now();
         const masterError = masterResponseError(paused, 'pause_record_failed');
+        applied.ok = !masterError;
+        applied.error = masterError || null;
         if (masterError) console.warn('[es-mini-agent] WARN: OBS master pause failed:', masterError);
       }
     } catch (e) {
+      applied.ok = false;
+      applied.error = 'obs_unreachable';
       console.warn('[es-mini-agent] WARN: OBS pause connect/request failed:', e && (e.message || e));
     }
+    // S08: the RTSP parts end AFTER the master paused. ffmpeg's quit takes up to ~6 s; ending
+    // the parts first left master audio with no camera picture at every segment end. A part's
+    // tail after the pause has no master counterpart and is clamped (rtsp-capture.js).
+    for (const r of await Promise.all(pauseSources.filter(isRtspSession).map((source) => rtspCapture.pause(source)))) {
+      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp pause failed:', r.reason || 'unknown');
+    }
+    if (state.takeTiming) state.takeTiming.pauseApplied(interval, applied);
 
     state.paused = true;
     return { ok: true, paused: true };
@@ -2226,25 +2240,51 @@ async function handleOpCore(op, body) {
       console.warn('[es-mini-agent] WARN: resume called with no take (demo-safe: returning ok, nothing started).');
       return { ok: true, recording: false, feeds_writing: null };
     }
+    // S08: a resume while already recording (double tap, retry) changes nothing.
+    const interval = state.takeTiming ? state.takeTiming.resumeBegin(commandId) : null;
+    if (state.takeTiming && !interval) return { ok: true, recording: true, feeds_writing: null, ignored: 'not_paused' };
+    if (!state.takeTiming && !state.paused) return { ok: true, recording: true, feeds_writing: null, ignored: 'not_paused' };
     const resumeSources = sessionSources();
-    for (const r of await Promise.all(resumeSources.filter(isRtspSession).map((source) => rtspCapture.resume(source)))) {
-      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp resume failed:', r.reason || 'unknown');
-    }
+    const applied = { ok: !state.masterActive ? false : null, error: state.masterActive ? null : 'master_not_recording', vendor: {} };
+    // The master resumes first: a camera reconnect takes ~1-4 s, so its next part then starts
+    // after the master is recording again and its master position is exact (rtsp-capture.js).
+    let client = null;
     try {
-      const client = await getObsClient();
-      const resumeResults = await Promise.all(resumeSources.filter((source) => !isRtspSession(source)).map((source) => callVendor(client, 'record_unpause', source)));
-      const failed = resumeResults.find((result) => !result.success);
-      if (failed) {
-        console.warn('[es-mini-agent] WARN: OBS resume vendor call failed:', failed.error || 'vendor_error');
-      }
+      client = await getObsClient();
       if (state.masterActive) {
+        applied.masterRequestedMs = Date.now();
         const resumed = await client.request('ResumeRecord');
+        applied.masterAckedMs = Date.now();
         const masterError = masterResponseError(resumed, 'resume_record_failed');
+        applied.ok = !masterError;
+        applied.error = masterError || null;
         if (masterError) console.warn('[es-mini-agent] WARN: OBS master resume failed:', masterError);
       }
     } catch (e) {
+      applied.ok = false;
+      applied.error = 'obs_unreachable';
       console.warn('[es-mini-agent] WARN: OBS resume connect/request failed:', e && (e.message || e));
     }
+    for (const r of await Promise.all(resumeSources.filter(isRtspSession).map((source) => rtspCapture.resume(source)))) {
+      if (!r.ok) console.warn('[es-mini-agent] WARN: rtsp resume failed:', r.reason || 'unknown');
+    }
+    if (client) {
+      try {
+        const resumeResults = await Promise.all(resumeSources.filter((source) => !isRtspSession(source)).map(async (source) => {
+          const requestedMs = Date.now();
+          const result = await callVendor(client, 'record_unpause', source);
+          applied.vendor[source] = { requestedMs, ackedMs: Date.now(), ok: !!result.success };
+          return result;
+        }));
+        const failed = resumeResults.find((result) => !result.success);
+        if (failed) {
+          console.warn('[es-mini-agent] WARN: OBS resume vendor call failed:', failed.error || 'vendor_error');
+        }
+      } catch (e) {
+        console.warn('[es-mini-agent] WARN: OBS resume vendor request failed:', e && (e.message || e));
+      }
+    }
+    if (state.takeTiming) state.takeTiming.resumeApplied(interval, applied);
 
     state.paused = false;
     state.recording = true;
@@ -2792,7 +2832,7 @@ function dispatchLookOffLoop(cmd, payload) {
   lookTail = lookTail.then(async () => {
     const startedAt = Date.now();
     try {
-      const result = await handleOp(cmd.op, payload);
+      const result = await handleOp(cmd.op, payload, { commandId: cmd.id });
       await postCommandResult(cmd, result, startedAt);
       if (previewActive()) previewLog('look', { queued_ms: startedAt - claimedAt, ms: Date.now() - startedAt, ok: result && result.ok ? 'yes' : 'no', preview: 'active' });
     } catch (e) {
@@ -2843,7 +2883,7 @@ async function pollOnce() {
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
     if (lookPending > 0 && !LOOK_CONCURRENT_OPS.has(cmd.op)) await lookTail;
     const opStartedAt = Date.now();
-    const result = await handleOp(cmd.op, payload);
+    const result = await handleOp(cmd.op, payload, { commandId: cmd.id });
     return await postCommandResult(cmd, result, opStartedAt);
   } catch (e) {
     // Network hiccup, DNS blip, JSON parse — never crash the process.

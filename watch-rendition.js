@@ -89,6 +89,61 @@ function audioShiftFilter(delayS, sampleRate) {
 }
 
 /**
+ * capture-timing/1 (S08): the mix placed segment by segment. After a pause or a
+ * camera reconnect the camera file is several parts joined without their gaps, so
+ * one delay holds for the first part only and every later part drifts by the
+ * resume wait or outage (~1-4 s per pause on bench-1). Each entry is a range of
+ * the CAMERA file [cameraStartS, cameraEndS) and the delay for it (offset_s +
+ * master start - camera start); the matching master range is cut out and set at
+ * its camera position. Camera time no segment covers (a part with unknown timing)
+ * stays silent rather than guessed. Returns null for zero or one usable segment,
+ * so a take without pauses keeps the exact single-delay filter.
+ */
+function segmentPlan(segments, masterStartS, cameraStartS) {
+  if (!Array.isArray(segments) || segments.length < 2) return null;
+  const out = [];
+  for (const seg of segments) {
+    if (!seg || seg.status !== 'ok') continue;
+    const offset = Number(seg.offset_s);
+    const m0 = Number(seg.master_start_ms) / 1000;
+    const m1 = Number(seg.master_end_ms) / 1000;
+    if (![offset, m0, m1].every(Number.isFinite) || m1 <= m0) continue;
+    const delayS = computeDelayS({ offsetS: offset, masterStartS, cameraStartS });
+    // Camera range of this segment's footage that has master audio.
+    let c0 = m0 + delayS;
+    const c1 = m1 + delayS;
+    if (c0 < 0) c0 = 0;
+    if (c1 <= c0) continue;
+    out.push({ cameraStartS: round6(c0), cameraEndS: round6(c1), delayS: round6(delayS) });
+  }
+  out.sort((a, b) => a.cameraStartS - b.cameraStartS);
+  // Never overlap two placements: a later part starts where it starts.
+  for (let i = 1; i < out.length; i += 1) if (out[i].cameraStartS < out[i - 1].cameraEndS) out[i - 1].cameraEndS = out[i].cameraStartS;
+  const usable = out.filter((x) => x.cameraEndS > x.cameraStartS);
+  return usable.length ? usable : null;
+}
+
+function round6(n) {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+/** Filter graph tail: the mixed stream [label] split and placed per segment (segmentPlan), summed, to [aout]. */
+function segmentedShift(label, plan, sampleRate) {
+  const rate = sampleRate || SAMPLE_RATE;
+  const n = plan.length;
+  const parts = [label + 'asplit=' + n + plan.map((_, i) => '[sp' + i + ']').join('')];
+  plan.forEach((p, i) => {
+    const from = Math.max(0, Math.round((p.cameraStartS - p.delayS) * rate));
+    const to = Math.max(from, Math.round((p.cameraEndS - p.delayS) * rate));
+    const at = Math.max(0, Math.round(p.cameraStartS * rate));
+    parts.push('[sp' + i + ']atrim=start_sample=' + from + ':end_sample=' + to + ',asetpts=PTS-STARTPTS'
+      + (at > 0 ? ',adelay=delays=' + at + 'S:all=1' : '') + '[sg' + i + ']');
+  });
+  parts.push(plan.map((_, i) => '[sg' + i + ']').join('') + (n === 1 ? 'anull' : 'amix=inputs=' + n + ':duration=longest:normalize=0') + ',apad[aout]');
+  return parts.join(';');
+}
+
+/**
  * The per-mic gate filter, or null when off. options.gate: true = on at the default
  * threshold (WATCH_GATE_DB overrides it), a number = on at that dBFS, false/undefined =
  * off. WATCH_AUDIO_GATE=0 in the environment turns it off whatever the caller asks.
@@ -148,7 +203,9 @@ function watchArgs(input) {
   args.push('-i', opts.cameraPath);
   if (tracks > 0) {
     args.push('-i', opts.masterPath);
-    filters.push(mixChain(1, tracks, { gate: opts.gate === undefined ? true : opts.gate }) + ',' + audioShiftFilter(opts.delayS) + ',apad[aout]');
+    const mix = mixChain(1, tracks, { gate: opts.gate === undefined ? true : opts.gate });
+    if (Array.isArray(opts.segments) && opts.segments.length) filters.push(mix + '[wmix];' + segmentedShift('[wmix]', opts.segments));
+    else filters.push(mix + ',' + audioShiftFilter(opts.delayS) + ',apad[aout]');
     maps.push('-map', '[aout]');
   }
   args.push('-filter_complex', filters.join(';'), ...maps,
@@ -255,9 +312,13 @@ async function planWatch(input, options) {
     masterStartS: master && master.ok ? master.startS || 0 : 0,
     cameraStartS: camera.ok ? camera.startS || 0 : 0,
   });
+  const segments = delayS === null ? null : segmentPlan(opts.segments, master && master.ok ? master.startS || 0 : 0, camera.ok ? camera.startS || 0 : 0);
   return {
     camera,
     master,
+    // Several segments (a pause or reconnect in the take): the mix is placed per segment.
+    segments,
+    sync: segments ? 'per_segment' : (Array.isArray(opts.segments) && opts.segments.length > 1 ? 'first_segment_only' : 'single'),
     masterTracks: delayS === null ? 0 : masterTracks,
     offsetS,
     delayS: delayS === null ? null : Math.round(delayS * SAMPLE_RATE) / SAMPLE_RATE,
@@ -282,5 +343,7 @@ module.exports = {
   planWatch,
   probeMedia,
   runTool,
+  segmentPlan,
+  segmentedShift,
   watchArgs,
 };
