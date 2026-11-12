@@ -1,0 +1,599 @@
+✔ agent: at the deadline it asks for exactly one tagged Stop for the take it is recording; the tagged Stop saves it (4734.02625ms)
+✔ agent: a tagged Stop for another take is refused and the current take keeps recording (184.613833ms)
+✔ agent: a manual Stop before the deadline clears it; no request is ever sent (2685.413166ms)
+✔ demo-mode agent pulls PTZ config and executes a queued look (1223.680584ms)
+✔ heartbeat is sent from cached state on the first poll only once per minute and old poll responses still work (2183.722834ms)
+✔ heartbeat reports cached disk usage without filesystem I/O from the poll path (2170.520125ms)
+✔ heartbeat reports cached camera reachability without probing from the poll path (8170.888917ms)
+✔ the relay is polled every 250 ms once a command came in and every 1 s when idle; the heartbeat stays once a minute (4426.060167ms)
+✔ a failing relay is retried after 1 s then 2 s, never at the fast interval, and polls fast again once it answers (3685.072042ms)
+✔ a heartbeat that did not get through rides on the retry, then goes back to once a minute (3590.060958ms)
+✔ a poll the relay never answers is abandoned after POLL_TIMEOUT_MS and the heartbeat is sent again (3050.0775ms)
+✔ a result POST the relay never answers is abandoned after POLL_TIMEOUT_MS, so the poll and its heartbeat resume (2296.784166ms)
+✔ smoke: fake relay and OBS start the three camera recordings (396.912916ms)
+✔ master start follows three camera starts (511.163ms)
+✔ master start failure stops every started camera (493.237458ms)
+✔ an already-active OBS master refuses a new camera session (464.911625ms)
+✔ stop enqueues three camera files plus the returned master output path (9711.882667ms)
+✔ MASTER_RECORD=0 preserves the camera-only request sequence (220.199ms)
+✔ pause and resume also control the active master (267.834375ms)
+✔ S08: duplicate pause/resume call OBS once each; a pause with no take leaves the Mini idle (3840.080542ms)
+✔ S08: resume brings the RTSP camera back before the master resumes, so the picture continues across the join (4630.950292ms)
+✔ a resume with no take starts nothing and does not fake a recording (post-TF48 audit) (220.491167ms)
+[upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+[upload-queue] audio split disabled key=recordings/bench-1/master/master.mp4
+✔ master uploads retain their recording key and skip proxy generation (2017.327625ms)
+✔ session_ref is reported while recording and echoed to every stop upload (9363.693583ms)
+✔ missing or invalid session_ref stays null and does not crash recording (2072.317208ms)
+[upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+[upload-queue] confirmed recordings/bench-1/audio/master-mic1.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic1.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic2.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic2.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic3.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic3.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic4.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic4.m4a
+[upload-queue] confirmed audio/bench-1/master-mix.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=audio/bench-1/master-mix.m4a
+✔ master confirmation splits four stream-copy mic files and echoes session_ref (765.474792ms)
+[upload-queue] confirmed recordings/bench-1/master/master-disabled.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master-disabled.mp4
+[upload-queue] audio split disabled key=recordings/bench-1/master/master-disabled.mp4
+✔ AUDIO_SPLIT=0 uploads only the confirmed master (24.043708ms)
+[upload-queue] confirmed recordings/bench-1/master/master-two-stream.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master-two-stream.mp4
+[upload-queue] confirmed recordings/bench-1/audio/master-two-stream-mic1.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-two-stream-mic1.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-two-stream-mic2.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-two-stream-mic2.m4a
+[upload-queue] confirmed audio/bench-1/master-two-stream-mix.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=audio/bench-1/master-two-stream-mix.m4a
+✔ a two-stream master uploads two audio jobs and logs a warning (662.467667ms)
+✔ an RTSP camera skips Source Record and its file is named after the master and uploaded (10161.668792ms)
+✔ an RTSP camera that cannot connect falls back to Source Record loudly, in the log, start, status, stop and webhook (3984.873667ms)
+✔ stop reports files and failed_files from the file check: a zero-stream stub fails, a short camera is incomplete (8424.558167ms)
+✔ a Source Record camera that wrote nothing this take is reported, not silently dropped (2870.685958ms)
+✔ pause and resume on an RTSP take pause ffmpeg, not Source Record, for that camera (2908.12075ms)
+✔ a normal pause on an RTSP take logs no WARN: resume latency is resume_wait_s, not lost_s (8856.100417ms)
+✔ a forced RTSP outage mid-take still WARNs and is reported as lost_s (3594.475583ms)
+✔ stop with only RTSP cameras and no master skips the OBS file settle wait (1553.488958ms)
+✔ stop still waits for OBS to finish writing when the master was recording (2830.359708ms)
+[upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+[upload-queue] audio split disabled key=recordings/bench-1/master/master.mp4
+[upload-queue] removed local original after verified upload key=recordings/bench-1/master/master.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=383 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=171 upload_ms=150 ready_ms=704
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+[upload-queue] upload failed key=recordings/bench-1/cam2/cam2.mp4 error=HeadObject size mismatch
+✔ DELETE_AFTER_UPLOAD: camera and master originals leave the Mini only after a verified upload and their proxy (1227.919375ms)
+✔ post-take audio: a pending Stop later becomes Mic 1 silent on status for the same take (883.930125ms)
+✔ audio_check: every mic fault is reported, warn only, and each recovers once fixed (16764.14575ms)
+✔ a failing mic check never refuses a take: start records and carries the warning; status raises audio_alert, which clears when fixed (5434.283834ms)
+✔ heartbeat carries the cached mic check (the contract audio block), from no I/O on the poll path (3467.042458ms)
+✔ an RTSP take: stop reports timing and offsets; the watch copy is made with that offset (sign checked), registered via the webhook, originals byte-identical (31390.148625ms)
+✔ agent without POWER_STRIP_URL answers power_unconfigured and still starts (199.895792ms)
+✔ agent samples strip health read-only and reports it in diag and the heartbeat (213.048375ms)
+✔ strip health counts consecutive failures when the strip is unreachable (183.817083ms)
+✔ agent power op: lights only, mini refused even when listed, no off while recording (201.461417ms)
+✔ a healthy studio is ok: every mic heard, unmuted, recorded on its own track, EVO present (4.31675ms)
+✔ mic check fault: EVO 8 unplugged -> fail evo_missing, then recovers to ok (1.859625ms)
+✔ mic check fault: Mic 2 muted -> fail mic_muted, then recovers to ok (0.761791ms)
+✔ mic check fault: Mic 2 fader at -inf -> fail mic_muted, then recovers to ok (1.027708ms)
+✔ mic check fault: Mic 1 digital zero -> fail mic_silent, then recovers to ok (0.449208ms)
+✔ mic check fault: Mic 1 under -90 dBFS (Take 1) -> warn mic_silent, then recovers to ok (0.459667ms)
+✔ mic check fault: Mic 3 meter frozen -> fail mics_frozen, then recovers to ok (0.459583ms)
+✔ mic check fault: Mic 4 sends no meter updates -> fail mics_frozen, then recovers to ok (0.429208ms)
+✔ mic check fault: Mic 2 carries Mic 1 (08-18 routing) -> fail mics_identical, then recovers to ok (0.9015ms)
+✔ mic check fault: Mic 3 not on its track -> fail mic_not_recorded, then recovers to ok (0.598417ms)
+✔ mic check fault: track 4 not recorded -> fail mic_not_recorded, then recovers to ok (0.664708ms)
+✔ mic check fault: Mic 4 input deleted -> fail mic_not_recorded, then recovers to ok (0.458916ms)
+✔ mic check fault: Mic 2 muted (its meter reads zero) -> fail mic_muted, then recovers to ok (0.500958ms)
+✔ identical mics are flagged in pairs, and the pair is reported (0.327959ms)
+✔ no meter events at all is meters_unavailable (warn), not a pile of per-mic faults (0.099708ms)
+✔ a digital-zero mic is not also called frozen or identical to another silent one (0.2385ms)
+✔ meterFrame keeps each input's channel levels and drops malformed entries (0.158875ms)
+✔ monitor: an idle check uses a short-lived meters client, closes it, and caches the verdict (202.057ms)
+✔ monitor: a fault is logged once as WARN, and the recovery once as ok (452.840541ms)
+✔ monitor: OBS down is level unknown with the reason, never a throw (0.403125ms)
+✔ monitor: a take keeps one client open; pre-start verdict, in-take alert, master start event, recovery (751.555791ms)
+✔ A6 routing: bench-1 shape (Mic N on track N+1, RecTracks 2-5) is recorded on every mic (0.437416ms)
+✔ A6 routing: a mic only on a track the recording leaves out is still mic_not_recorded (0.264125ms)
+✔ A6 routing: a mic on no track at all is mic_not_recorded (0.227458ms)
+✔ A6 routing: unknown RecTracks or a failed track read is recorded null, never mic_not_recorded (0.390125ms)
+✔ A6 routing: each mic carries its route (enabled tracks and the recorded tracks, sorted) (0.765792ms)
+✔ A6 RecTracks read: an empty parameterValue falls back to defaultParameterValue (0.39075ms)
+✔ A6 RecTracks read: an unset Mode uses its default (Simple -> SimpleOutput/RecTracks) (0.117167ms)
+✔ A6 RecTracks read: both values empty, or the read failing, is unknown (recorded null, no mic_not_recorded) (0.821125ms)
+✔ C2 signal: no mic speaking (interface plugged, empty XLR inputs) is 0 of 4 active, whatever the floor (1.225ms)
+✔ C2 signal: one, then four speakers are counted per channel; bleed under the margin is not a mic (0.859834ms)
+✔ C2 signal: a hot noise floor needs a clear speech margin; a frozen or absent meter is never active (0.51425ms)
+✔ C2: the verdict carries interface_present (the EVO) apart from the signal; "ok" never implies a mic (704.594125ms)
+✔ C2 mic_check: read-only on its own client, closed after; refused while a take owns the meters; OBS down and no meters are reasons (353.634125ms)
+✔ summarizeTrack: thresholds on raw stats (no ffmpeg) (2.802833ms)
+✔ analyzer: exact-zero runs and clipping counted on interleaved float PCM, across odd chunk boundaries (9.359208ms)
+✔ a healthy synthetic master is ok on every track (917.798042ms)
+✔ faults: a dead head bridged across a clap, a digital-zero track, a copied track, a zero dropout, clipping (1107.435875ms)
+✔ a clipping mic is reported (warn), its level otherwise fine (622.809792ms)
+✔ no master, a master without audio, and a cancelled check are level unknown with a reason (1246.979625ms)
+﹣ Take 1 replay: Mic 1 is flagged for its dead first 14.7 s; the 09-26 master is ok (0.121875ms) # Take 1 media not on this machine
+✔ parseDeadline: ISO within 12 h only (1.182ms)
+✔ 04-2: before the deadline nothing happens; at it exactly one Stop request for that take (5.156917ms)
+✔ 04-3: the deadline survives an agent restart; a restart after the take ended forgets it (1.641084ms)
+✔ 04-3: a manual Stop at the boundary, or a newer take, is never stopped by the old deadline (1.427792ms)
+✔ 04-2: clock skew (Worker says too_early) retries every 5 s, then succeeds once (1.934333ms)
+✔ 04-2: Worker unreachable for 60 s after the deadline: the Mini stops that take itself, then reports until recorded (6.0595ms)
+✔ 04-3: a take paused past the deadline still counts as running (1.245667ms)
+✔ package script passes bash 3.2 syntax check (5.617458ms)
+✔ package for 20230f2 / 2026.11.05-1 reproduces the 2026-11-05 tar byte for byte (1770.306041ms)
+✔ package script refuses a version that does not match the commit (94.062375ms)
+✔ probeCameras treats any HTTP response as reachable (4.34725ms)
+✔ probeCameras classifies a rejected fetch as down (0.369375ms)
+✔ probeCameras classifies an aborted request as down (5.268125ms)
+✔ probeCameras runs mixed cameras in parallel and never throws (11.586208ms)
+✔ real VX61AS fixtures parse duplicate focus, separate bright, and tally JSON (3.694792ms)
+✔ fixture snapshot keeps each camera namespace separate and stores device (7.782709ms)
+✔ fixture restore writes only cam3 drift, skips auto-mode settings, and verifies namespaces (1.806625ms)
+✔ explicit manual white-balance token restores red and blue gain mode-first (0.443292ms)
+✔ no pause: one segment, offset_s equals the old first-packet offset, occupancy has no pauses (4.306167ms)
+✔ three pauses + an uneven camera reconnect: every segment maps an event to the right camera time (no first-offset reuse) (3.296875ms)
+✔ S08 resume order: a camera back BEFORE the master resumes is placed from the resume moment; its head has no master range (0.3515ms)
+✔ rapid duplicate pause/resume and retries never add an interval; they are listed as ignored (0.316583ms)
+✔ stop while paused: the last pause is closed by the stop and runs to end_ms (0.180375ms)
+✔ a failed OBS pause makes pauses_complete false and leaves later camera segments unknown, never guessed (0.249833ms)
+✔ a part with no video (header only) is no_footage and does not shift the later parts (0.205875ms)
+✔ Source Record camera: the offset after a pause moves by (master gap - camera gap) (0.378625ms)
+✔ masterPosAt and unionMs: positions skip confirmed pauses; overlapping intervals count once (0.152375ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-19-54 rtsp-part1.mp4 (video after 152 ms)
+[es-mini-agent] [rtsp] cam1 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam1 video back after 0.2 s (segment 3, resume)
+[es-mini-agent] [rtsp] cam1 video back after 0.2 s (segment 4, resume)
+[es-mini-agent] [rtsp] cam1 saved take.mp4 bytes=2101248 segments=4 reconnects=0 lost=0.0 s resume_wait=0.5 s stalls=0
+✔ the real capture module reports every part: frames, progress_end, anchors and the joined positions (4859.466333ms)
+✔ watch copy: a multi-segment take places the mix per segment; one segment keeps the exact old filter (0.847791ms)
+✔ watch copy with real ffmpeg: a beep after a pause lands at its camera time (not drifted by the resume wait) (4958.949625ms)
+✔ parses quoted and unquoted Digest challenges and selects auth (2.953625ms)
+✔ buildAuthorization matches RFC 7616 section 3.9.1 MD5 and SHA-256 examples (0.895291ms)
+✔ requestWithDigest closes both requests, retries after 401, and returns success (23.912666ms)
+✔ requestWithDigest sends a PUT body and extra headers on both attempts and signs the PUT method (7.026958ms)
+✔ requestWithDigest preserves a failed authentication and honours the whole timeout (65.774292ms)
+✔ sampleDiskUsage returns filesystem capacity for a real directory (5.702667ms)
+✔ sampleDiskUsage returns null for a missing directory (0.7835ms)
+worst-case heartbeat last_state bytes: 2024
+✔ heartbeat: the worst-case last_state, mic routes and webhook_pending included, stays under the Worker's 2048-byte cap (3.462834ms)
+✔ heartbeat: a state that would overflow drops the mic routes first, then the per-mic detail (0.438458ms)
+✔ compactAudio keeps the contract fields plus route, and nothing else (0.210125ms)
+✔ C2: compactAudio carries interface_present and the full signal (no floor); the heartbeat sends it minimal and still fits the cap (0.307875ms)
+✔ heartbeat slot: once a minute; a failed or hung poll leaves the slot open so the next poll retries it (0.61225ms)
+✔ installer and launcher shell scripts pass bash syntax checks (18.50125ms)
+✔ installer never ships an agent plist template and supports the opt-in OBS launcher (1.077875ms)
+✔ --obs-launcher turns macOS session restore off so only the launcher starts OBS; uninstall restores it (0.328333ms)
+✔ OBS launcher only sends TERM to a proven dialog-blocked process and no longer passes the removed flag (0.289042ms)
+✔ power cut or restart: cold login archives the marker from before this boot and OBS starts with no dialog (122.691334ms)
+✔ normal restart where OBS quit cleanly: no markers, nothing archived, OBS starts (95.329916ms)
+✔ crash during this boot: its marker is left, OBS is started once and the dialog raises an alert (3058.174583ms)
+✔ markers from before and since this boot: only the old one is archived (3238.07325ms)
+✔ not a cold login (installer reloaded mid-day): markers are left as they are (1722.382833ms)
+✔ login time or boot time unknown: markers are left as they are (2956.207375ms)
+✔ a macOS-reopened OBS stuck at the dialog is stopped and relaunched after its markers are archived (362.528834ms)
+✔ same-boot crash or extra marker does not allow recovery of a running OBS (1408.803417ms)
+✔ a reopened OBS that finished startup is never stopped, even with a preboot marker (130.841583ms)
+✔ an OBS opened by hand right after login and recording is left alone with no alert (99.405042ms)
+✔ someone at the Mini answers the dialog: Normal Mode is logged, Safe Mode raises an alert (203.59775ms)
+✔ OBS writes no new log, or stops at another prompt: alert, and an old log is not mistaken for this run (2654.334208ms)
+✔ agent release version is 2026.11.09-1 (server.js and package.json; relay ready wait) (0.629667ms)
+✔ modules.txt ships every local module server.js needs, followed through every require (2.171458ms)
+✔ modules.txt ships the Build 42 modules server.js requires (0.247833ms)
+✔ installer v2 has no fixed env-key list (power strip keys are carried like every other key) and modules.txt ships power.js (0.258375ms)
+✔ modules.txt lists only .js runtime modules (deployed self-update rejects anything else) (0.198084ms)
+✔ OBS launcher runs from Application Support, never ~/Documents (launchd bash gets EPERM there) (67.114625ms)
+✔ install.sh v2 is bash 3.2 syntax-clean and avoids bash 4 features (9.325167ms)
+✔ install.sh v2 never downloads from GitHub main and never installs under ~/Documents (0.53425ms)
+✔ (a) fail-before: v1 (20230f2) drops hand-set RTSP_CAPTURE and WATCH_HW; v2 keeps every key and value (10912.581208ms)
+✔ (b) fail-before: v1 rewrites the plist and reloads while recording; v2 refuses and writes nothing (4021.752541ms)
+✔ (b) v2 refuses while paused, with uploads queued, with an active upload, or with watch copies pending (6326.422667ms)
+✔ (b) v2 stops when a plist exists but the agent does not answer (1048.617167ms)
+✔ (c) fail-before: v1 standalone installs a tampered module from the raw URL; v2 refuses a hash mismatch (4429.5555ms)
+✔ (c) v2 refuses when a file does not match the per-file sums, even with the right tar hash (2575.944458ms)
+✔ (c) v2 refuses a release URL that points at a branch (97.749042ms)
+✔ v2 install: verified runtime outside ~/Documents, backup verified, full readback, names-only report (10269.35325ms)
+✔ v2 --set changes only the named key and reports only its name (13408.709167ms)
+✔ (d) fail-before: v1 keeps no backup and has no --rollback; v2 --rollback restores the plist byte for byte (18228.974708ms)
+✔ (d) v2 --rollback refuses while recording (12877.073459ms)
+✔ v2 rolls back by itself when the new runtime crash-loops after the swap (15841.532458ms)
+✔ v2 rolls back by itself when the relay refuses the key (401) (12789.022625ms)
+✔ (e) v2 re-run with the same version changes nothing (13634.836875ms)
+✔ (f) v2 --dry-run verifies everything and writes nothing (7384.071417ms)
+✔ v2 over SSH (old folder unreadable, macOS privacy): backs up the plist, records it, installs (13749.771625ms)
+✔ v2 fresh Mini: plist from ES_MINI_CONFIG (mode 600, read literally), refuses a readable config (7007.513916ms)
+✔ v2 fresh Mini without BUILDING_ID / RECORD_CONTROL_KEY stops before writing (5378.305834ms)
+✔ v2 downloads the tar and sums from the release URL (file:// here) and verifies them (6524.130209ms)
+✔ v2 --local (bench) packages HEAD itself and never touches the network (11073.453833ms)
+✔ v2 --obs-launcher installs the launcher from the new runtime into Application Support (10446.188625ms)
+✔ v2 key rotation via ES_MINI_CONFIG: guards use the running key, readback uses the new one; neither is printed (11200.338042ms)
+✔ v2 same-version --set on a hand-installed runtime (no update-state.json) succeeds and records the commit (11496.578542ms)
+✔ console timestamp installer prefixes every line once and is idempotent (6.082417ms)
+✔ teeWarnings writes warn/error to stdout (agent.log) as well as stderr (0.326333ms)
+[es-mini-agent] power: refused on mini (never software-switched)
+[es-mini-agent] power: refused on router (never software-switched)
+[es-mini-agent] power: refused on poe (never software-switched)
+[es-mini-agent] power: refused on nas (never software-switched)
+[es-mini-agent] power: refused on mac mini (never software-switched)
+[es-mini-agent] power: refused on outlet3 (never software-switched)
+[es-mini-agent] power: refused on 3 (never software-switched)
+[es-mini-agent] power: refused on mini (never software-switched)
+[es-mini-agent] power: refused off mini (never software-switched)
+[es-mini-agent] power: refused off router (never software-switched)
+[es-mini-agent] power: refused off poe (never software-switched)
+[es-mini-agent] power: refused off nas (never software-switched)
+[es-mini-agent] power: refused off mac mini (never software-switched)
+[es-mini-agent] power: refused off outlet3 (never software-switched)
+[es-mini-agent] power: refused off 3 (never software-switched)
+[es-mini-agent] power: refused off mini (never software-switched)
+[es-mini-agent] power: off lights(4) -> ok physical=off
+[es-mini-agent] power: on lights(4) -> ok physical=on
+[es-mini-agent] power: off lights(4) -> ok physical=off
+[es-mini-agent] power: on lights(4) -> ok physical=on
+[es-mini-agent] power: on lights(4) -> error
+[es-mini-agent] power: POWER_OUTLETS_SWITCHABLE ignored mini (never software-switched or unknown)
+✔ POWER_OUTLETS_SWITCHABLE defaults to lights and never admits router/poe/mini/nas or aliases (4.327667ms)
+✔ never switches mini/router/poe/nas even when a config lists them as switchable (2.245792ms)
+✔ the strip client refuses to write outlets 1-3 whatever asks it to (0.374875ms)
+✔ unset POWER_STRIP_URL answers power_unconfigured without any request (0.867ms)
+✔ refuses off while recording (uploads alone no longer hold the lights, Build 46); on is still allowed (2.19425ms)
+✔ allowlist: only env-switchable, mapped outlets can be switched; on/off need an explicit list (0.439708ms)
+✔ on/off write the zero-based transient_state with X-CSRF and digest creds, then read back (0.750208ms)
+✔ status is a GET health check that defaults to switchable outlets and can read (not write) denied ones (0.799083ms)
+✔ strip failures surface as reasons, not exceptions (0.904625ms)
+✔ describePower reports config without secrets (0.571041ms)
+[es-mini-agent] power: off lights(4) -> ok physical=off
+[es-mini-agent] power: refused off mini (never software-switched)
+[es-mini-agent] power: on lights(4) -> auth_failed
+✔ end to end against a fake Pro 10: digest auth, CSRF-gated PUT, outlet 4 = relay index 3 (50.275042ms)
+✔ camera follows the angle really enabled in the stream, on every preview result (669.699375ms)
+✔ a refused camera switch keeps reporting the angle that is still in the stream (535.056708ms)
+✔ a room with no OBS (demo mode) answers camera null (343.594666ms)
+✔ the heartbeat state carries preview_camera (1-3 or null), and nothing else invents a value (0.597083ms)
+✔ the agent's real heartbeat reports the live angle (2897.9425ms)
+✔ flag off (no local): publishes straight to Cloudflare, never calls the relay, result unchanged (534.409667ms)
+✔ flag on, relay up: the relay forwards to Cloudflare, OBS publishes to the relay, stop clears the forward (472.185542ms)
+✔ flag on, relay unreachable: falls back to Cloudflare directly and says why (414.731166ms)
+✔ flag on, relay API refuses: falls back to Cloudflare directly (393.616916ms)
+✔ flag on, the relay never accepts the publish: OBS is stopped, the forward cleared, Cloudflare used directly (1080.200166ms)
+✔ an invalid relay offer is ignored: Cloudflare directly, relay never called (385.497916ms)
+✔ flag on, OBS reaches the relay ~1 s after its output goes active: the room path is reported only once the relay has the stream (bench-1 11-09) (1090.791333ms)
+✔ flag on, the relay never gets the stream in time: kiosk stays on cloud, OBS keeps publishing to the relay, a later keepalive offers the room path (1688.942708ms)
+✔ rapid preset taps never delay the viewers' preview commands, never touch OBS, and run in tap order (5489.221417ms)
+✔ a look is refused during a take and never runs over a Start (1431.128291ms)
+✔ preview stop, viewer loss, stream failure and restarts during a take leave the take and Source Record untouched (5134.020667ms)
+✔ a failed OBS status read keeps the stream: no state cleared, no input deleted, no restart (406.868709ms)
+✔ a dropped output is re-published to the same input on the next keepalive (reuse): no JPEG fallback, no deleted input (366.138041ms)
+✔ the watchdog re-publishes a dropped output without any keepalive or viewer action (486.218875ms)
+✔ the watchdog gives up after three failed restarts and the next keepalive starts from scratch (803.609625ms)
+✔ a status op reports the live angle (500.616209ms)
+✔ every top-level key exists in MediaMTX v1.21.3 (3.249625ms)
+✔ only WebRTC is served, over HTTPS, to the app origin; nothing else listens (0.222583ms)
+✔ reads and publishes are checked by the ES Worker; only the local API is excluded (0.398166ms)
+✔ one room path, published only by a publisher; the forward is set at run time, never stored (0.348333ms)
+✔ the relay is not part of the self-updating agent package (1.128ms)
+✔ three viewers: the phone and then the web leaving never interrupt the kiosk, angle included (514.448917ms)
+✔ an id-less stop (an older Worker) is the shared lease: it stops the stream for everyone, by design (427.250417ms)
+✔ phone loses the network for 15 s: its lapsed lease cannot stop the stream while the kiosk lease is alive; it re-joins with no restart (3224.054208ms)
+✔ lease expiry: the stream stops only when the LAST lease lapses, and says why (2747.856375ms)
+✔ a keepalive arriving as the lease lapses is not undone by the watchdog (6452.734583ms)
+✔ a viewer leaving keeps the stream for the others; the last viewer leaving stops it (617.269792ms)
+✔ a stop with no viewer id (an older Worker) still stops the shared stream at once (388.2055ms)
+✔ a stop for a viewer that never started does not keep a stream nobody watches (394.288667ms)
+[es-mini-agent] ptz: GET http://127.0.0.1:52384/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+[es-mini-agent] ptz: GET http://127.0.0.1:52384/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&2
+[es-mini-agent] ptz: GET http://127.0.0.1:52384/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&3
+[es-mini-agent] ptz: GET http://127.0.0.1:52384/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&4
+[es-mini-agent] ptz: GET http://127.0.0.1:52384/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&5
+[es-mini-agent] ptz: GET http://127.0.0.1:52390/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+[es-mini-agent] ptz: GET http://127.0.0.1:52392/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+✔ recall classifies ok, timeout, HTTP errors, auth, and network errors (89.2065ms)
+[es-mini-agent] ptz: GET http://127.0.0.1:52392/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+[es-mini-agent] ptz: GET http://127.0.0.1:52392/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+[es-mini-agent] ptz: GET http://127.0.0.1:52398/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+[es-mini-agent] ptz: GET http://127.0.0.1:52398/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&2
+[es-mini-agent] ptz: GET http://127.0.0.1:52398/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&3
+[es-mini-agent] ptz: GET http://127.0.0.1:52398/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&4
+✔ recall distinguishes no configured login from a rejected configured login (14.295875ms)
+[es-mini-agent] ptz: look mixed -> cam1 ok 20ms, cam2 http_500 20ms, cam3 auth_required 20ms, cam4 timeout 44ms
+[es-mini-agent] ptz: look 2 -> cam1 ok 250ms, cam2 ok 400ms
+[es-mini-agent] ptz: look 2 -> cam1 ok 0ms, cam2 ok 0ms
+[es-mini-agent] ptz: look 2 -> cam1 ok 0ms, cam2 timeout 0ms
+✔ executeLook recalls only mapped cameras in parallel and reports each result (48.13225ms)
+✔ executeLook logs each camera outcome and elapsed milliseconds without changing its result (0.696709ms)
+✔ executeLook returns honest busy, no-camera, and unknown-look reasons (0.514167ms)
+✔ remote PTZ config normalization is all-or-nothing (0.716458ms)
+✔ A5 look settle: every recall ok -> settle_ms, settled_at (all recalls back + settle) and per-camera elapsed_ms (0.539333ms)
+✔ A5 look settle: LOOK_SETTLE_MS defaults to 4000 and is clamped to 0..15000 (0.371917ms)
+✔ A5 look settle: a camera error is ok:false with no settled_at or settle_ms (0.241167ms)
+[es-mini-agent] ptz: look 2 -> cam1 ok 19ms, cam2 ok 19ms
+[es-mini-agent] ptz: look 3 -> cam1 ok 23ms, cam2 ok 23ms
+[es-mini-agent] ptz: look empty -> 
+✔ A5 look settle: back-to-back looks both return at once (no settle wait), the second settles later (42.400625ms)
+✔ A5 look settle: a look mapping no cameras still answers (settled_at from now) (0.336416ms)
+✔ camera config: RTSP only when capture is "rtsp"; URL defaults to :554/1 and honours overrides (3.789416ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-23-10 rtsp-part1.mp4 (video after 197 ms)
+[es-mini-agent] [rtsp] cam1 saved 2026-09-29 08-13-05.mp4 bytes=230400 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ one uninterrupted take becomes <finalBase>.mp4, with no parts left behind (535.818875ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-23-11 rtsp-part1.mp4 (video after 200 ms)
+[es-mini-agent] [rtsp] cam2 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=264192 segments=2 reconnects=0 lost=0.0 s resume_wait=0.2 s stalls=0
+✔ pause ends a segment, resume starts the next, stop joins them into one file (1027.590042ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: ffmpeg exited code=1: [in#0 @ 0x1] Error opening input: Connection refused
+✔ a camera that refuses the connection fails the start cleanly and is never retried (510.591834ms)
+[es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 14-23-12 rtsp-part1.mp4 (video after 194 ms)
+[es-mini-agent] [rtsp] WARN cam3 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+[es-mini-agent] [rtsp] WARN cam3 reconnect #1 -> segment 2
+[es-mini-agent] [rtsp] WARN cam3 video back after 0.3 s (segment 2, reconnect)
+[es-mini-agent] [rtsp] WARN cam3 saved take.mp4 bytes=329728 segments=2 reconnects=1 lost=0.3 s resume_wait=0.0 s stalls=0
+✔ a dropped camera reconnects as a new segment and the take keeps both halves (1049.828208ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: connected (stream header written) but no video packets within 0.4 s
+✔ a camera that writes only a header (stalled mux, no video) fails the start (411.435959ms)
+✔ camera audio is left out unless the camera opts in, and is then copied, never encoded (0.298958ms)
+✔ newest-file lookup skips proxy temps and RTSP parts (2.66125ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-23-14 rtsp-part1.mp4 (video after 207 ms)
+✔ killAll ends live captures (the agent exit hook), so ffmpeg is never orphaned (920.127125ms)
+✔ boot cleanup kills a capture left by a dead agent under this record dir only (332.102541ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: no video from the camera within 0.4 s (no stream header: never connected or no stream parameters)
+✔ a camera that connects but sends nothing fails the start within the probe window, and ffmpeg is killed (424.19575ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-23-15 rtsp-part1.mp4 (video after 248 ms)
+[es-mini-agent] [rtsp] WARN cam1 stop: rtsp_no_data
+✔ start is up once video is muxed, before a fragment reaches the disk (a long GOP no longer falls back) (327.440625ms)
+✔ a start failure says whether the camera connected, and never logs a password (410.892125ms)
+[es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 14-23-16 rtsp-part1.mp4 (video after 167 ms)
+✔ a reconnect reports the footage it lost, in the stop result and the log (1559.111583ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-23-17 rtsp-part1.mp4 (video after 205 ms)
+[es-mini-agent] [rtsp] cam2 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=329728 segments=2 reconnects=0 lost=0.0 s resume_wait=0.2 s stalls=0
+✔ a resume reports how long video took to come back, without counting the pause itself (1581.028917ms)
+✔ a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN (3698.429083ms)
+✔ a resume slower than the grace window is lost footage and WARNs (2254.467542ms)
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (2881.173625ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-23-28 rtsp-part1.mp4 (video after 195 ms)
+✔ ffmpeg running with no new video on disk is reported as a stall (1822.535ms)
+✔ fragments are cut every 0.5 s as well as at keyframes (0.177167ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-23-30 rtsp-part1.mp4 (video after 180 ms)
+[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 2
+[es-mini-agent] [rtsp] WARN cam2 video back after 0.3 s (segment 2, reconnect)
+[es-mini-agent] [rtsp] WARN cam2 concat failed code=0 joined 66560 of 329728 bytes; keeping 2 parts
+[es-mini-agent] [rtsp] WARN cam2 stop: rtsp_concat_failed
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1067.457708ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-23-31 rtsp-part1.mp4 (video after 598 ms)
+[es-mini-agent] [rtsp] cam1 saved take.mp4 bytes=492544 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ stop reports first_packet_at: when the file's t=0 arrived, from the progress lines (fake camera, 400 ms to first video) (1334.936583ms)
+[es-mini-agent] [rtsp] cam9 recording rtsp://10.0.0.9:554/1 -> 2026-11-12 14-23-32 rtsp-part1.mp4 (video after 602 ms)
+[es-mini-agent] [rtsp] cam9 saved take.mp4 bytes=32768 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ the first-packet estimate takes the earliest of the first progress lines (a late line only adds) (1011.382541ms)
+[self-update] swapped 23 module(s) to update-test-sha; restart pending
+✔ self-update stages storage-upload, boots it, and leaves the old upload module untouched (3687.893833ms)
+✔ contentTypeForKey identifies inline-playable audio and video uploads (1.891041ms)
+✔ a camera verdict comes from the file: missing, stub, no video, short, ok (3.925625ms)
+✔ checkTake probes real files with ffprobe when it is installed (1049.836792ms)
+[upload-queue] empty file, nothing to upload key=recordings/bench-1/cam2/cam2-take.mkv bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-cam-apU2TJ/cam2-take.mkv
+✔ a 0-byte camera file is never uploaded: it is reported as sizeBytes 0 and dropped (119.548125ms)
+[upload-queue] empty file, nothing to upload key=recordings/bench-1/master/master-take.mp4 bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-master-LE1xXH/master-take.mp4
+✔ a 0-byte master file is dropped without a webhook (58.633875ms)
+[upload-queue] empty file, nothing to upload key=recordings/bench-1/master/master-take.mp4 bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-write-race-nbm2fE/master-take.mp4
+✔ an empty master waits for its queued state write before removing that state (116.991459ms)
+[upload-queue] stale error upload state key=other.state.json error=HeadObject verification failed status=403
+[upload-queue] dropping empty-file upload state key=sep7-cam1.state.json
+✔ sweep drops upload states left behind by the old "requires sizeBytes" failure, keeps other errors (4.544125ms)
+[upload-queue] empty file, nothing to upload key=recordings/bench-1/cam1/2026-09-29 08-03-48.mp4 bytes=1737 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-stub-cam-nPtfPN/2026-09-29 08-03-48.mp4
+✔ a 1,737-byte camera stub (Source Record zero-stream file) is reported as failed, not uploaded (25.820083ms)
+✔ a small master or audio file is still uploaded (the stub floor is cameras only) (11.666542ms)
+[upload-queue] confirmed recordings/bench-1/master/master-take.mp4 (0 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master-take.mp4
+[upload-queue] audio split disabled key=recordings/bench-1/master/master-take.mp4
+[upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=7 pending=1 attempt=1 preempts=0
+[upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/cam3/cam3.mp4 (1 parts)
+[upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=453 upload_ms=3 ready_ms=463
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=447 pending=3 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=none encoder=sw encode_ms=440 upload_ms=2 ready_ms=889
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam3/cam3.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam3/cam3.mp4 wait_ms=873 pending=3 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam3/cam3.mp4 audio=none encoder=sw encode_ms=437 upload_ms=3 ready_ms=1313
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam3/cam3.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam3/cam3.mp4
+✔ proxies are encoded one at a time (1442.561ms)
+[upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=2 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy stopped for a take, will redo after it key=recordings/bench-1/cam1/cam1.mp4 lost_encode_ms=177 preempts=1
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=788 pending=1 attempt=1 preempts=1
+[upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=1627 upload_ms=3 ready_ms=2418
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+✔ a take start stops a running proxy, which is redone after the take (2475.952209ms)
+[upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=1 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy stopped for a take, will redo after it key=recordings/bench-1/cam2/cam2.mp4 lost_encode_ms=507 preempts=1
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=1353 pending=1 attempt=1 preempts=1
+[upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=none encoder=sw encode_ms=3130 upload_ms=3 ready_ms=4486
+[upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+✔ a take that starts without the hold still stops the proxy (4527.494416ms)
+[upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=6 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy failed key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 attempt=1/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 1
+
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=280 pending=1 attempt=2 preempts=0
+[upload-queue] watch copy failed key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 attempt=2/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 2
+
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=624 pending=1 attempt=3 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=258 upload_ms=2 ready_ms=884
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+✔ a watch copy that fails twice is made on the third try; the original waits for it; nothing reports a failure (931.948125ms)
+[upload-queue] confirmed recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=2 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=1/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 1
+
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=274 pending=1 attempt=2 preempts=0
+[upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=2/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 2
+
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=556 pending=1 attempt=3 preempts=0
+[upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=3/3 (giving up) error=ffmpeg exited with code 1: fake encode failure 3
+
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4
+✔ a watch copy that fails every try is reported once as failed (stream key, no bytes, rendition watch), then the original is released (738.072917ms)
+[upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=1 pending=1 attempt=1 preempts=0
+[upload-queue] confirmed recordings/bench-1/cam2/cam2-take.mp4 (1 parts)
+[upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=142 upload_ms=2 ready_ms=145
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2-take.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2-take.mp4 wait_ms=137 pending=2 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam2/cam2-take.mp4 audio=none encoder=sw encode_ms=150 upload_ms=8 ready_ms=295
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2-take.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam2/cam2-take.mp4
+✔ the second camera Watch is uploaded before the first camera legacy proxy copy (336.17ms)
+[upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam1/cam1-take.mp4 attempts=0
+[upload-queue] proxy confirmed proxies/bench-1/cam1/cam1-take.mp4
+✔ a legacy proxy copy still waiting at a restart is uploaded by the next sweep, then cleaned (26.222041ms)
+[upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam3/cam3-take.mp4 attempts=1
+[upload-queue] legacy proxy upload failed key=proxies/bench-1/cam3/cam3-take.mp4 attempt=2/3 (will try again) error=bucket unreachable
+[upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam3/cam3-take.mp4 attempts=2
+[upload-queue] legacy proxy upload failed key=proxies/bench-1/cam3/cam3-take.mp4 attempt=3/3 (giving up) error=bucket unreachable
+✔ a legacy proxy retry count survives a restart: the resumed upload keeps the limit (49.59125ms)
+[upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/cam2/cam2-take.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/cam3/cam3-take.mp4 (1 parts)
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=290 pending=3 attempt=1 preempts=0
+[upload-queue] hardware watch encode failed, redoing in software key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 failures=1 error=ffmpeg exited with code 1: fake hardware encoder unavailable
+
+[upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=282 upload_ms=146 ready_ms=718
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2-take.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2-take.mp4 wait_ms=1029 pending=3 attempt=1 preempts=0
+[upload-queue] hardware watch encode failed, redoing in software key=recordings/bench-1/cam2/cam2-take.mp4 failures=2 (hardware off until restart) error=ffmpeg exited with code 1: fake hardware encoder unavailable
+
+[upload-queue] watch copy confirmed stream/bench-1/cam2/cam2-take.mp4 audio=none encoder=sw encode_ms=332 upload_ms=163 ready_ms=1524
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2-take.mp4
+[upload-queue] WARN watch copy without audio key=recordings/bench-1/cam3/cam3-take.mp4 reason=no_master
+[upload-queue] watch encode start key=recordings/bench-1/cam3/cam3-take.mp4 wait_ms=1672 pending=3 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam3/cam3-take.mp4 audio=none encoder=sw encode_ms=127 upload_ms=146 ready_ms=1945
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam3/cam3-take.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam2/cam2-take.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam3/cam3-take.mp4
+✔ a failed hardware encode is redone in software at once; two in a row turn hardware off (1991.666667ms)
+✔ offset sign: offset_s = master t=0 minus camera t=0 (camera first = positive = delay the mix) (2.5385ms)
+✔ the audio shift is whole samples: pad for a positive delay, trim for a negative one (0.262333ms)
+✔ watch args: 1080p H.264 ~4 Mbps, 2 s keyframes, faststart, four mics mixed then delayed (2.800041ms)
+✔ sync on synthetic media, offset +1.08 s (Take 1): flash frame and beep within one frame; originals untouched (10569.086459ms)
+✔ sync on synthetic media, offset -0.50 s (camera after master): flash frame and beep within one frame; originals untouched (11706.395959ms)
+✔ sync on synthetic media, offset +0.80 s, camera first pts 0.5 s: flash frame and beep within one frame; originals untouched (10430.936625ms)
+✔ sync on synthetic media, offset +3.25 s: flash frame and beep within one frame; originals untouched (11879.924125ms)
+[upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+[upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+[upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=178 pending=1 attempt=1 preempts=0
+[upload-queue] keeping local original until the take's watch copies are made key=recordings/bench-1/master/master.mp4
+[upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=mix delay=1.080s encoder=hw encode_ms=2029 upload_ms=69 ready_ms=2276
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+[upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+[upload-queue] confirmed recordings/bench-1/audio/master-mic1.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic1.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic2.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic2.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic3.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic3.m4a
+[upload-queue] confirmed recordings/bench-1/audio/master-mic4.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic4.m4a
+[upload-queue] confirmed audio/bench-1/master-mix.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=audio/bench-1/master-mix.m4a
+[upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=146 pending=1 attempt=1 preempts=0
+[upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=mix delay=1.080s encoder=hw encode_ms=1881 upload_ms=64 ready_ms=2091
+[upload-queue] removed local original after verified upload key=recordings/bench-1/master/master.mp4
+[upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2.mp4
+[upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+✔ upload queue: a camera upload makes its watch copy (stream/ with webhook, proxies/ without), the mix uploads, originals stay byte-identical, the master waits for every angle (7017.155791ms)
+✔ hardware watch args: GPU decode on the camera only, scale_vt, VideoToolbox H.264, forced 2 s keyframes; software args unchanged (0.588791ms)
+✔ hardware fit: one unrotated H.264 stream yes; rotated, another codec or two video streams no (689.276083ms)
+✔ hardware path keeps sync, offset +1.08 s: flash and beep within one frame, 2 s keyframes, originals untouched (4527.517292ms)
+✔ hardware path keeps sync, offset -0.50 s: flash and beep within one frame, 2 s keyframes, originals untouched (4740.661458ms)
+✔ hardware path keeps sync, offset +0.80 s, camera first pts 0.5 s: flash and beep within one frame, 2 s keyframes, originals untouched (5795.861208ms)
+✔ hardware path keeps sync, offset +3.25 s: flash and beep within one frame, 2 s keyframes, originals untouched (5147.096959ms)
+✔ watch gate: on by default for the Watch copy only; the take mix stays the plain sum; WATCH_AUDIO_GATE=0 and gate:false restore it (0.835666ms)
+✔ watch gate on synthetic 4-mic audio: room-tone hiss falls well below the plain sum, every mic's speech survives, masters and the take mix are untouched (18271.893334ms)
+✔ watch gate: quiet talkers (-37 dBFS RMS) and speech bleeding between open mics keep their level; the gate does not eat soft speech (30450.581167ms)
+[upload] upload_confirmed: {"event":"upload_confirmed","key":"recordings/bench-1/audio/take-mic1.m4a","sizeBytes":4096,"confirmedAt":"2026-11-12T07:23:53.089Z","kind":"audio","building_id":"bench-1","source":"mic1","session_ref":"sess-a8"}
+[webhook-outbox] WARN upload_confirmed for recordings/bench-1/audio/take-mic1.m4a (4096 bytes) not delivered (status=502), will retry in 60 s; 1 undelivered
+[upload-queue] confirmed recordings/bench-1/audio/take-mic1.m4a (1 parts)
+[upload-queue] proxy skipped for audio key=recordings/bench-1/audio/take-mic1.m4a
+[webhook-outbox] upload_confirmed for recordings/bench-1/audio/take-mic1.m4a (4096 bytes) delivered on try 2; 0 undelivered
+[upload-queue] camera wrote no file this take, reporting as failed key=recordings/bench-1/cam2/take.mp4
+✔ A8 retry: upload_confirmed answered 502 is retried after 1 min and delivered exactly once; the outbox empties (420.638708ms)
+[webhook-outbox] WARN upload_confirmed for recordings/bench-1/cam2/take.mp4 (0 bytes) not delivered (status=503), will retry in 60 s; 1 undelivered
+[upload-queue] failed-camera webhook not delivered, kept for retry key=recordings/bench-1/cam2/take.mp4
+[webhook-outbox] loaded 1 undelivered upload webhook(s)
+[webhook-outbox] upload_confirmed for recordings/bench-1/cam2/take.mp4 (0 bytes) delivered on try 2; 0 undelivered
+✔ A8 retry: a failed-camera post lands in the outbox and is delivered by a restarted agent (13.749083ms)
+✔ A8 backoff: 1, 5, 15, 60 minutes, then hourly (0.495542ms)
+✔ A8 give-up: retries follow the schedule until 48 h, then one WARN, and the entry stays counted as gave_up (77.552833ms)
+✔ A8 dedupe: the same upload_confirmed (event + key + sizeBytes) enqueued twice is one entry, sent as first queued (3.417208ms)
+✔ A8 no secrets: a failing then retried upload_confirmed never logs the webhook URL, host or key= (30.360625ms)
+✔ A8 heartbeat: webhook_pending is omitted when nothing is pending and { count, oldest_age_s } otherwise (1.301ms)
+ℹ tests 301
+ℹ suites 0
+ℹ pass 299
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 377226.091333
+
+✖ failing tests:
+
+test at test/rtsp-capture.test.js:303:1
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (2881.173625ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /cam2 video back after 1\.\d s \(segment 3, reconnect\)/. Input:
+  
+  '[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=1024 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 3\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 video back after 2.0 s (segment 3, reconnect)\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 saved take.mp4 bytes=395264 segments=3 reconnects=1 lost=2.0 s resume_wait=0.0 s stalls=0'
+  
+      at TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s08-mini/test/rtsp-capture.test.js:320:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=1024 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects\n[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 3\n[es-mini-agent] [rtsp] WARN cam2 video back after 2.0 s (segment 3, reconnect)\n[es-mini-agent] [rtsp] WARN cam2 saved take.mp4 bytes=395264 segments=3 reconnects=1 lost=2.0 s resume_wait=0.0 s stalls=0',
+    expected: /cam2 video back after 1\.\d s \(segment 3, reconnect\)/,
+    operator: 'match',
+    diff: 'simple'
+  }
+nice -n 10 node --test --test-concurrency=2 test/*.test.js  542.74s user 61.07s system 160% cpu 6:17.35 total
+mini exit 1

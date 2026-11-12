@@ -1,0 +1,101 @@
+✔ camera config: RTSP only when capture is "rtsp"; URL defaults to :554/1 and honours overrides (3.941ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-17 rtsp-part1.mp4 (video after 210 ms)
+[es-mini-agent] [rtsp] cam1 saved 2026-09-29 08-13-05.mp4 bytes=263168 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ one uninterrupted take becomes <finalBase>.mp4, with no parts left behind (644.500041ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-26-18 rtsp-part1.mp4 (video after 158 ms)
+[es-mini-agent] [rtsp] cam2 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=264192 segments=2 reconnects=0 lost=0.0 s resume_wait=0.2 s stalls=0
+✔ pause ends a segment, resume starts the next, stop joins them into one file (1132.011958ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: ffmpeg exited code=1: [in#0 @ 0x1] Error opening input: Connection refused
+✔ a camera that refuses the connection fails the start cleanly and is never retried (617.500875ms)
+[es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 14-26-20 rtsp-part1.mp4 (video after 308 ms)
+[es-mini-agent] [rtsp] WARN cam3 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+[es-mini-agent] [rtsp] WARN cam3 reconnect #1 -> segment 2
+[es-mini-agent] [rtsp] WARN cam3 video back after 0.4 s (segment 2, reconnect)
+[es-mini-agent] [rtsp] WARN cam3 saved take.mp4 bytes=264192 segments=2 reconnects=1 lost=0.4 s resume_wait=0.0 s stalls=0
+✔ a dropped camera reconnects as a new segment and the take keeps both halves (1199.271125ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: connected (stream header written) but no video packets within 0.4 s
+✔ a camera that writes only a header (stalled mux, no video) fails the start (416.526292ms)
+✔ camera audio is left out unless the camera opts in, and is then copied, never encoded (0.273458ms)
+✔ newest-file lookup skips proxy temps and RTSP parts (2.51025ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-21 rtsp-part1.mp4 (video after 187 ms)
+✔ killAll ends live captures (the agent exit hook), so ffmpeg is never orphaned (813.675834ms)
+✔ boot cleanup kills a capture left by a dead agent under this record dir only (327.3ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: no video from the camera within 0.4 s (no stream header: never connected or no stream parameters)
+✔ a camera that connects but sends nothing fails the start within the probe window, and ffmpeg is killed (429.637542ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-23 rtsp-part1.mp4 (video after 261 ms)
+[es-mini-agent] [rtsp] WARN cam1 stop: rtsp_no_data
+✔ start is up once video is muxed, before a fragment reaches the disk (a long GOP no longer falls back) (351.286083ms)
+✔ a start failure says whether the camera connected, and never logs a password (415.107417ms)
+✖ a reconnect reports the footage it lost, in the stop result and the log (1514.965333ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-26-25 rtsp-part1.mp4 (video after 247 ms)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=231424 segments=2 reconnects=0 lost=0.0 s resume_wait=0.3 s stalls=0
+✔ a resume reports how long video took to come back, without counting the pause itself (1717.072625ms)
+✔ a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN (3872.215166ms)
+✔ a resume slower than the grace window is lost footage and WARNs (2493.246958ms)
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (3003.621334ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-36 rtsp-part1.mp4 (video after 201 ms)
+✔ ffmpeg running with no new video on disk is reported as a stall (1847.927875ms)
+✔ fragments are cut every 0.5 s as well as at keyframes (0.237167ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-26-38 rtsp-part1.mp4 (video after 257 ms)
+[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 2
+[es-mini-agent] [rtsp] WARN cam2 video back after 0.3 s (segment 2, reconnect)
+[es-mini-agent] [rtsp] WARN cam2 concat failed code=0 joined 66560 of 362496 bytes; keeping 2 parts
+[es-mini-agent] [rtsp] WARN cam2 stop: rtsp_concat_failed
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1170.611917ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-39 rtsp-part1.mp4 (video after 606 ms)
+[es-mini-agent] [rtsp] cam1 saved take.mp4 bytes=459776 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ stop reports first_packet_at: when the file's t=0 arrived, from the progress lines (fake camera, 400 ms to first video) (1332.00225ms)
+[es-mini-agent] [rtsp] cam9 recording rtsp://10.0.0.9:554/1 -> 2026-11-12 14-26-41 rtsp-part1.mp4 (video after 602 ms)
+[es-mini-agent] [rtsp] cam9 saved take.mp4 bytes=32768 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ the first-packet estimate takes the earliest of the first progress lines (a late line only adds) (1008.402875ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 21
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24552.784
+
+✖ failing tests:
+
+test at test/rtsp-capture.test.js:222:1
+✖ a reconnect reports the footage it lost, in the stop result and the log (1514.965333ms)
+  AssertionError [ERR_ASSERTION]: [es-mini-agent] [rtsp] WARN cam3 could not start rtsp://10.0.0.7:554/1: ffmpeg exited code=1: [rtsp @ 0x1] Connection timed out
+  
+  undefined !== 1
+  
+      at TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s08-mini/test/rtsp-capture.test.js:233:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/rtsp-capture.test.js:303:1
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (3003.621334ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /cam2 video back after 1\.\d s \(segment 3, reconnect\)/. Input:
+  
+  '[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=1024 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 3\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 video back after 2.1 s (segment 3, reconnect)\n' +
+    '[es-mini-agent] [rtsp] WARN cam2 saved take.mp4 bytes=329728 segments=3 reconnects=1 lost=2.1 s resume_wait=0.0 s stalls=0'
+  
+      at TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s08-mini/test/rtsp-capture.test.js:320:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=1024 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects\n[es-mini-agent] [rtsp] WARN cam2 reconnect #1 -> segment 3\n[es-mini-agent] [rtsp] WARN cam2 video back after 2.1 s (segment 3, reconnect)\n[es-mini-agent] [rtsp] WARN cam2 saved take.mp4 bytes=329728 segments=3 reconnects=1 lost=2.1 s resume_wait=0.0 s stalls=0',
+    expected: /cam2 video back after 1\.\d s \(segment 3, reconnect\)/,
+    operator: 'match',
+    diff: 'simple'
+  }
+nice -n 10 node --test test/rtsp-capture.test.js  4.64s user 0.93s system 22% cpu 24.764 total
+tip rtsp exit 1

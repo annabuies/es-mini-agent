@@ -1,0 +1,81 @@
+✔ camera config: RTSP only when capture is "rtsp"; URL defaults to :554/1 and honours overrides (3.705875ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-25-54 rtsp-part1.mp4 (video after 209 ms)
+[es-mini-agent] [rtsp] cam1 saved 2026-09-29 08-13-05.mp4 bytes=295936 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ one uninterrupted take becomes <finalBase>.mp4, with no parts left behind (640.986ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-25-54 rtsp-part1.mp4 (video after 157 ms)
+[es-mini-agent] [rtsp] cam2 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=329728 segments=2 reconnects=0 lost=0.0 s resume_wait=0.2 s stalls=0
+✔ pause ends a segment, resume starts the next, stop joins them into one file (981.189166ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: ffmpeg exited code=1: [in#0 @ 0x1] Error opening input: Connection refused
+✔ a camera that refuses the connection fails the start cleanly and is never retried (407.009708ms)
+[es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 14-25-56 rtsp-part1.mp4 (video after 160 ms)
+[es-mini-agent] [rtsp] WARN cam3 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+[es-mini-agent] [rtsp] WARN cam3 reconnect #1 -> segment 2
+[es-mini-agent] [rtsp] WARN cam3 video back after 0.3 s (segment 2, reconnect)
+[es-mini-agent] [rtsp] WARN cam3 saved take.mp4 bytes=362496 segments=2 reconnects=1 lost=0.3 s resume_wait=0.0 s stalls=0
+✔ a dropped camera reconnects as a new segment and the take keeps both halves (1065.687666ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: connected (stream header written) but no video packets within 0.4 s
+✔ a camera that writes only a header (stalled mux, no video) fails the start (414.096042ms)
+✔ camera audio is left out unless the camera opts in, and is then copied, never encoded (0.263291ms)
+✔ newest-file lookup skips proxy temps and RTSP parts (2.381875ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-25-57 rtsp-part1.mp4 (video after 190 ms)
+✔ killAll ends live captures (the agent exit hook), so ffmpeg is never orphaned (810.483666ms)
+✔ boot cleanup kills a capture left by a dead agent under this record dir only (333.06025ms)
+[es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: no video from the camera within 0.4 s (no stream header: never connected or no stream parameters)
+✔ a camera that connects but sends nothing fails the start within the probe window, and ffmpeg is killed (418.84525ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-25-59 rtsp-part1.mp4 (video after 205 ms)
+[es-mini-agent] [rtsp] WARN cam1 stop: rtsp_no_data
+✔ start is up once video is muxed, before a fragment reaches the disk (a long GOP no longer falls back) (225.33625ms)
+✔ a start failure says whether the camera connected, and never logs a password (413.589792ms)
+[es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 14-25-59 rtsp-part1.mp4 (video after 194 ms)
+✔ a reconnect reports the footage it lost, in the stop result and the log (1561.3005ms)
+[es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 14-26-01 rtsp-part1.mp4 (video after 201 ms)
+[es-mini-agent] [rtsp] cam2 video back after 0.2 s (segment 2, resume)
+[es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=264192 segments=2 reconnects=0 lost=0.0 s resume_wait=0.2 s stalls=0
+✔ a resume reports how long video took to come back, without counting the pause itself (1472.213042ms)
+✔ a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN (3728.5235ms)
+✔ a resume slower than the grace window is lost footage and WARNs (2331.916208ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2884.866ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-11 rtsp-part1.mp4 (video after 195 ms)
+✔ ffmpeg running with no new video on disk is reported as a stall (1832.289167ms)
+✔ fragments are cut every 0.5 s as well as at keyframes (0.253958ms)
+[es-mini-agent] [rtsp] WARN cam2 could not start rtsp://10.0.0.6:554/1: ffmpeg exited code=1: [rtsp @ 0x1] Connection timed out
+✖ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1016.146959ms)
+[es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 14-26-14 rtsp-part1.mp4 (video after 755 ms)
+[es-mini-agent] [rtsp] cam1 saved take.mp4 bytes=525312 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ stop reports first_packet_at: when the file's t=0 arrived, from the progress lines (fake camera, 400 ms to first video) (1547.1975ms)
+[es-mini-agent] [rtsp] cam9 recording rtsp://10.0.0.9:554/1 -> 2026-11-12 14-26-16 rtsp-part1.mp4 (video after 602 ms)
+[es-mini-agent] [rtsp] cam9 saved take.mp4 bytes=32768 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+✔ the first-packet estimate takes the earliest of the first progress lines (a late line only adds) (1011.72925ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 22
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23321.890584
+
+✖ failing tests:
+
+test at test/rtsp-capture.test.js:348:1
+✖ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1016.146959ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'rtsp_not_recording'
+  - 'rtsp_concat_failed'
+          ^
+  
+      at TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/_scratch/s08/mini-base/test/rtsp-capture.test.js:356:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'rtsp_not_recording',
+    expected: 'rtsp_concat_failed',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+nice -n 10 node --test test/rtsp-capture.test.js  4.25s user 0.73s system 21% cpu 23.516 total
+base rtsp exit 1

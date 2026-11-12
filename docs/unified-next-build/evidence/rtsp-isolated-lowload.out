@@ -1,0 +1,25 @@
+== /Users/annabui/code/_worktrees/es-unified/_scratch/s08/mini-base run 1 load { 9.35 14.51 23.15 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1511.191625ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2834.47225ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1048.533584ms)
+== /Users/annabui/code/_worktrees/es-unified/_scratch/s08/mini-base run 2 load { 8.92 14.33 23.04 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1648.643125ms)
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (2923.778792ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1037.926375ms)
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs (2923.778792ms)
+== /Users/annabui/code/_worktrees/es-unified/_scratch/s08/mini-base run 3 load { 8.60 14.18 22.94 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1527.021ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2819.675292ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (1176.131875ms)
+== /Users/annabui/code/_worktrees/es-unified/s08-mini run 1 load { 8.39 13.94 22.75 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1509.082584ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2814.561417ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (997.785625ms)
+== /Users/annabui/code/_worktrees/es-unified/s08-mini run 2 load { 7.88 13.74 22.63 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1505.324209ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2816.236875ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (999.662042ms)
+== /Users/annabui/code/_worktrees/es-unified/s08-mini run 3 load { 7.49 13.57 22.51 }
+✔ a reconnect reports the footage it lost, in the stop result and the log (1505.496583ms)
+✔ a resume that drops before any video is an outage counted from the resume, and WARNs (2812.570875ms)
+✔ a join that exits 0 but comes out short keeps every part instead of losing the later ones (999.01225ms)
