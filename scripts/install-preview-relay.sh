@@ -130,7 +130,7 @@ print_status() {
   echo "===== ES PREVIEW RELAY STATUS ====="
   if [ -f "$PL" ]; then echo "launchagent: $PL"; else echo "launchagent: not installed"; fi
   if job_loaded; then pid="$(job_pid)"; echo "launchd: loaded, pid ${pid:-none}"; else echo "launchd: not loaded"; fi
-  ver="$(api_get /v3/info | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+  ver="$(api_get /v3/info | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
   echo "api 127.0.0.1:$API_PORT: ${ver:-no answer}"
   if api_get "/v3/config/paths/get/$ROOM" >/dev/null; then echo "room path: $ROOM configured"; else echo "room path: $ROOM not answering"; fi
   code="$(tls_probe)"; if [ "$code" != "000" ] && [ -n "$code" ]; then echo "webrtc :$WEBRTC_PORT: TLS ok for $HOST (http $code)"; else echo "webrtc :$WEBRTC_PORT: no TLS answer for $HOST"; fi
@@ -277,7 +277,19 @@ if ! readback; then
     [ -d "$BK/app" ] && cp -Rp "$BK/app" "$APP_DIR"
     if [ -f "$BK/$LABEL.plist" ]; then
       cp -p "$BK/$LABEL.plist" "$PL"
-      launchctl bootstrap "gui/$UIDN" "$PL" >/dev/null 2>&1 && RESTORED="previous relay restored from $BK" || RESTORED="previous files restored from $BK, but it did not start"
+      if launchctl bootstrap "gui/$UIDN" "$PL" >/dev/null 2>&1; then
+        RESTORED="previous files restored from $BK, but its API did not answer"
+        i=0
+        while [ "$i" -lt "$READBACK_TIMEOUT" ]; do
+          if api_get /v3/info >/dev/null && api_get "/v3/config/paths/get/$ROOM" >/dev/null; then
+            RESTORED="previous relay restored from $BK"
+            break
+          fi
+          sleep 1; i=$((i+1))
+        done
+      else
+        RESTORED="previous files restored from $BK, but it did not start"
+      fi
     fi
   fi
   echo "===== ES PREVIEW RELAY INSTALL REPORT ====="

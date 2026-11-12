@@ -212,7 +212,16 @@ async function sandbox({ fresh = false, unreadableOld = false, oldVersion = OLD_
     fs.mkdirSync(path.join(oldDir, '.r2-uploads'));
     fs.writeFileSync(path.join(oldDir, '.r2-uploads', 'webhook-outbox.json'), '[]');
     fs.writeFileSync(path.join(oldDir, 'agent.log'), 'old log\n');
-    original = plistXml({ env: fixtureEnv(port), wd: oldDir, node: process.execPath });
+    const oldEnv = fixtureEnv(port);
+    if (unreadableOld) {
+      // Keep upload state readable outside the TCC-protected runtime. The
+      // installer must still verify an empty webhook outbox before a swap.
+      const uploadDir = path.join(stateDir, 'uploads');
+      fs.mkdirSync(uploadDir);
+      fs.writeFileSync(path.join(uploadDir, 'webhook-outbox.json'), '[]');
+      oldEnv.UPLOAD_STATE_DIR = uploadDir;
+    }
+    original = plistXml({ env: oldEnv, wd: oldDir, node: process.execPath });
     fs.writeFileSync(plist, original, { mode: 0o600 });
     fs.writeFileSync(path.join(stateDir, 'loaded.plist'), original);
     fs.writeFileSync(path.join(la, 'com.es.obs-launcher.plist'), '<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>com.es.obs-launcher</string></dict></plist>\n', { mode: 0o644 });
@@ -422,6 +431,9 @@ test('(c) fail-before: v1 standalone installs a tampered module from the raw URL
     assert.match(fs.readFileSync(path.join(sb.oldDir, 'server.js'), 'utf8'), /TAMPERED/, 'v1 installed the tampered file with no check');
 
     // v2 with the wrong expected hash.
+    // Restore the running version: the v1 demonstration changed it to VERSION,
+    // which would correctly trip v2's same-version/different-commit guard first.
+    fs.writeFileSync(path.join(sb.oldDir, 'server.js'), `const AGENT_VERSION = '${OLD_VERSION}';\n`);
     fs.writeFileSync(sb.plist, sb.original, { mode: 0o600 });
     fs.writeFileSync(path.join(sb.stateDir, 'cwd'), sb.oldDir);
     fs.writeFileSync(path.join(sb.stateDir, 'loaded'), '');
@@ -627,7 +639,11 @@ test('(f) v2 --dry-run verifies everything and writes nothing', SKIP, async () =
 test('v2 over SSH (old folder unreadable, macOS privacy): backs up the plist, records it, installs', SKIP, async () => {
   const sb = await sandbox({ unreadableOld: true });
   try {
-    const r = await sb.run(V2, ['--yes'], sb.v2env());
+    const refused = await sb.run(V2, ['--yes'], sb.v2env());
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.out, /cannot read the running agent's version/);
+    assert.ok(!fs.existsSync(sb.newDir));
+    const r = await sb.run(V2, ['--yes', '--allow-unknown-from'], sb.v2env());
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /old runtime backup: old runtime folder not readable/);
     assert.match(r.out, /\.cam-golden\.json not carried over/);

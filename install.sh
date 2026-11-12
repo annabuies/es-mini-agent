@@ -296,7 +296,7 @@ agent_post() {
 
 # guard_busy <when>: returns only if it is safe to change runtimes.
 guard_busy() {
-  local when="$1" h st v q a pp outbox_dir
+  local when="$1" h st v q a pp outbox_dir live_dir
   if ! h="$(agent_health)"; then
     if [ ! -f "$PL" ]; then info "busy guard ($when): no agent installed and nothing on :$PORT (fresh Mini)"; return 0; fi
     if [ "$AGENT_DOWN_OK" = 1 ]; then warn "busy guard ($when): agent not answering on :$PORT; continuing (--agent-down-ok)"; return 0; fi
@@ -320,9 +320,11 @@ guard_busy() {
   # A completed upload can still have an undelivered upload_confirmed webhook.
   # The old runtime's outbox lives beside its upload state, including when a
   # custom UPLOAD_STATE_DIR is set in the live plist. Never read or print its body.
+  live_dir="$("$PB" -c 'Print :WorkingDirectory' "$PL" 2>/dev/null || true)"
+  [ -n "$live_dir" ] || die "busy guard ($when): the live plist has no WorkingDirectory; upload outbox cannot be checked. Ask Anna."
   outbox_dir="$("$PB" -c 'Print :EnvironmentVariables:UPLOAD_STATE_DIR' "$PL" 2>/dev/null || true)"
-  [ -n "$outbox_dir" ] || outbox_dir="$LIVE/.r2-uploads"
-  case "$outbox_dir" in /*) ;; *) outbox_dir="$LIVE/$outbox_dir" ;; esac
+  [ -n "$outbox_dir" ] || outbox_dir="$live_dir/.r2-uploads"
+  case "$outbox_dir" in /*) ;; *) outbox_dir="$live_dir/$outbox_dir" ;; esac
   "$NODE_BIN" - "$outbox_dir/webhook-outbox.json" <<'NODE' || die "busy guard ($when): upload webhook outbox is pending or unreadable. Wait for confirmation or ask Anna."
 const fs = require('fs');
 let data;
