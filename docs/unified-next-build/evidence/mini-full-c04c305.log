@@ -1,0 +1,2560 @@
+TAP version 13
+# Subtest: agent: at the deadline it asks for exactly one tagged Stop for the take it is recording; the tagged Stop saves it
+ok 1 - agent: at the deadline it asks for exactly one tagged Stop for the take it is recording; the tagged Stop saves it
+  ---
+  duration_ms: 4754.779042
+  type: 'test'
+  ...
+# Subtest: agent: a tagged Stop for another take is refused and the current take keeps recording
+ok 2 - agent: a tagged Stop for another take is refused and the current take keeps recording
+  ---
+  duration_ms: 269.699375
+  type: 'test'
+  ...
+# Subtest: agent: a manual Stop before the deadline clears it; no request is ever sent
+ok 3 - agent: a manual Stop before the deadline clears it; no request is ever sent
+  ---
+  duration_ms: 2757.532708
+  type: 'test'
+  ...
+# Subtest: demo-mode agent pulls PTZ config and executes a queued look
+ok 4 - demo-mode agent pulls PTZ config and executes a queued look
+  ---
+  duration_ms: 1292.912125
+  type: 'test'
+  ...
+# Subtest: heartbeat is sent from cached state on the first poll only once per minute and old poll responses still work
+ok 5 - heartbeat is sent from cached state on the first poll only once per minute and old poll responses still work
+  ---
+  duration_ms: 2280.081209
+  type: 'test'
+  ...
+# Subtest: heartbeat reports cached disk usage without filesystem I/O from the poll path
+ok 6 - heartbeat reports cached disk usage without filesystem I/O from the poll path
+  ---
+  duration_ms: 2228.297209
+  type: 'test'
+  ...
+# Subtest: heartbeat reports cached camera reachability without probing from the poll path
+ok 7 - heartbeat reports cached camera reachability without probing from the poll path
+  ---
+  duration_ms: 8215.827958
+  type: 'test'
+  ...
+# Subtest: the relay is polled every 250 ms once a command came in and every 1 s when idle; the heartbeat stays once a minute
+ok 8 - the relay is polled every 250 ms once a command came in and every 1 s when idle; the heartbeat stays once a minute
+  ---
+  duration_ms: 4496.23875
+  type: 'test'
+  ...
+# Subtest: a failing relay is retried after 1 s then 2 s, never at the fast interval, and polls fast again once it answers
+ok 9 - a failing relay is retried after 1 s then 2 s, never at the fast interval, and polls fast again once it answers
+  ---
+  duration_ms: 3746.2115
+  type: 'test'
+  ...
+# Subtest: a heartbeat that did not get through rides on the retry, then goes back to once a minute
+ok 10 - a heartbeat that did not get through rides on the retry, then goes back to once a minute
+  ---
+  duration_ms: 3651.154291
+  type: 'test'
+  ...
+# Subtest: a poll the relay never answers is abandoned after POLL_TIMEOUT_MS and the heartbeat is sent again
+ok 11 - a poll the relay never answers is abandoned after POLL_TIMEOUT_MS and the heartbeat is sent again
+  ---
+  duration_ms: 2414.046792
+  type: 'test'
+  ...
+# Subtest: a result POST the relay never answers is abandoned after POLL_TIMEOUT_MS, so the poll and its heartbeat resume
+ok 12 - a result POST the relay never answers is abandoned after POLL_TIMEOUT_MS, so the poll and its heartbeat resume
+  ---
+  duration_ms: 2379.345416
+  type: 'test'
+  ...
+# Subtest: smoke: fake relay and OBS start the three camera recordings
+ok 13 - smoke: fake relay and OBS start the three camera recordings
+  ---
+  duration_ms: 315.905209
+  type: 'test'
+  ...
+# Subtest: master start follows three camera starts
+ok 14 - master start follows three camera starts
+  ---
+  duration_ms: 331.724834
+  type: 'test'
+  ...
+# Subtest: master start failure stops every started camera
+ok 15 - master start failure stops every started camera
+  ---
+  duration_ms: 364.452334
+  type: 'test'
+  ...
+# Subtest: an already-active OBS master refuses a new camera session
+ok 16 - an already-active OBS master refuses a new camera session
+  ---
+  duration_ms: 336.976042
+  type: 'test'
+  ...
+# Subtest: stop enqueues three camera files plus the returned master output path
+ok 17 - stop enqueues three camera files plus the returned master output path
+  ---
+  duration_ms: 10050.05225
+  type: 'test'
+  ...
+# Subtest: MASTER_RECORD=0 preserves the camera-only request sequence
+ok 18 - MASTER_RECORD=0 preserves the camera-only request sequence
+  ---
+  duration_ms: 288.385375
+  type: 'test'
+  ...
+# Subtest: pause and resume also control the active master
+ok 19 - pause and resume also control the active master
+  ---
+  duration_ms: 347.364041
+  type: 'test'
+  ...
+# Subtest: a resume with no take starts nothing and does not fake a recording (post-TF48 audit)
+ok 20 - a resume with no take starts nothing and does not fake a recording (post-TF48 audit)
+  ---
+  duration_ms: 309.631625
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+# [upload-queue] audio split disabled key=recordings/bench-1/master/master.mp4
+# Subtest: master uploads retain their recording key and skip proxy generation
+ok 21 - master uploads retain their recording key and skip proxy generation
+  ---
+  duration_ms: 2014.675791
+  type: 'test'
+  ...
+# Subtest: session_ref is reported while recording and echoed to every stop upload
+ok 22 - session_ref is reported while recording and echoed to every stop upload
+  ---
+  duration_ms: 9455.034083
+  type: 'test'
+  ...
+# Subtest: missing or invalid session_ref stays null and does not crash recording
+ok 23 - missing or invalid session_ref stays null and does not crash recording
+  ---
+  duration_ms: 2127.988958
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic1.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic1.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic2.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic2.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic3.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic3.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic4.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic4.m4a
+# [upload-queue] confirmed audio/bench-1/master-mix.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=audio/bench-1/master-mix.m4a
+# Subtest: master confirmation splits four stream-copy mic files and echoes session_ref
+ok 24 - master confirmation splits four stream-copy mic files and echoes session_ref
+  ---
+  duration_ms: 1262.746959
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/master/master-disabled.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master-disabled.mp4
+# [upload-queue] audio split disabled key=recordings/bench-1/master/master-disabled.mp4
+# Subtest: AUDIO_SPLIT=0 uploads only the confirmed master
+ok 25 - AUDIO_SPLIT=0 uploads only the confirmed master
+  ---
+  duration_ms: 12.404709
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/master/master-two-stream.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master-two-stream.mp4
+# [upload-queue] confirmed recordings/bench-1/audio/master-two-stream-mic1.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-two-stream-mic1.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-two-stream-mic2.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-two-stream-mic2.m4a
+# [upload-queue] confirmed audio/bench-1/master-two-stream-mix.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=audio/bench-1/master-two-stream-mix.m4a
+# Subtest: a two-stream master uploads two audio jobs and logs a warning
+ok 26 - a two-stream master uploads two audio jobs and logs a warning
+  ---
+  duration_ms: 535.963167
+  type: 'test'
+  ...
+# Subtest: an RTSP camera skips Source Record and its file is named after the master and uploaded
+ok 27 - an RTSP camera skips Source Record and its file is named after the master and uploaded
+  ---
+  duration_ms: 10684.98875
+  type: 'test'
+  ...
+# Subtest: an RTSP camera that cannot connect falls back to Source Record loudly, in the log, start, status, stop and webhook
+ok 28 - an RTSP camera that cannot connect falls back to Source Record loudly, in the log, start, status, stop and webhook
+  ---
+  duration_ms: 3759.252625
+  type: 'test'
+  ...
+# Subtest: stop reports files and failed_files from the file check: a zero-stream stub fails, a short camera is incomplete
+ok 29 - stop reports files and failed_files from the file check: a zero-stream stub fails, a short camera is incomplete
+  ---
+  duration_ms: 8143.01075
+  type: 'test'
+  ...
+# Subtest: a Source Record camera that wrote nothing this take is reported, not silently dropped
+ok 30 - a Source Record camera that wrote nothing this take is reported, not silently dropped
+  ---
+  duration_ms: 2114.362709
+  type: 'test'
+  ...
+# Subtest: pause and resume on an RTSP take pause ffmpeg, not Source Record, for that camera
+ok 31 - pause and resume on an RTSP take pause ffmpeg, not Source Record, for that camera
+  ---
+  duration_ms: 2407.511042
+  type: 'test'
+  ...
+# Subtest: a normal pause on an RTSP take logs no WARN: resume latency is resume_wait_s, not lost_s
+ok 32 - a normal pause on an RTSP take logs no WARN: resume latency is resume_wait_s, not lost_s
+  ---
+  duration_ms: 6883.684208
+  type: 'test'
+  ...
+# Subtest: a forced RTSP outage mid-take still WARNs and is reported as lost_s
+ok 33 - a forced RTSP outage mid-take still WARNs and is reported as lost_s
+  ---
+  duration_ms: 3095.374792
+  type: 'test'
+  ...
+# Subtest: stop with only RTSP cameras and no master skips the OBS file settle wait
+ok 34 - stop with only RTSP cameras and no master skips the OBS file settle wait
+  ---
+  duration_ms: 1184.500458
+  type: 'test'
+  ...
+# Subtest: stop still waits for OBS to finish writing when the master was recording
+ok 35 - stop still waits for OBS to finish writing when the master was recording
+  ---
+  duration_ms: 2663.698417
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+# [upload-queue] audio split disabled key=recordings/bench-1/master/master.mp4
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/master/master.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=287 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=116 upload_ms=125 ready_ms=528
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+# [upload-queue] upload failed key=recordings/bench-1/cam2/cam2.mp4 error=HeadObject size mismatch
+# Subtest: DELETE_AFTER_UPLOAD: camera and master originals leave the Mini only after a verified upload and their proxy
+ok 36 - DELETE_AFTER_UPLOAD: camera and master originals leave the Mini only after a verified upload and their proxy
+  ---
+  duration_ms: 1051.13875
+  type: 'test'
+  ...
+# Subtest: post-take audio: a pending Stop later becomes Mic 1 silent on status for the same take
+ok 37 - post-take audio: a pending Stop later becomes Mic 1 silent on status for the same take
+  ---
+  duration_ms: 1806.767
+  type: 'test'
+  ...
+# Subtest: audio_check: every mic fault is reported, warn only, and each recovers once fixed
+ok 38 - audio_check: every mic fault is reported, warn only, and each recovers once fixed
+  ---
+  duration_ms: 16550.531125
+  type: 'test'
+  ...
+# Subtest: a failing mic check never refuses a take: start records and carries the warning; status raises audio_alert, which clears when fixed
+ok 39 - a failing mic check never refuses a take: start records and carries the warning; status raises audio_alert, which clears when fixed
+  ---
+  duration_ms: 5282.803541
+  type: 'test'
+  ...
+# Subtest: heartbeat carries the cached mic check (the contract audio block), from no I/O on the poll path
+ok 40 - heartbeat carries the cached mic check (the contract audio block), from no I/O on the poll path
+  ---
+  duration_ms: 3373.329375
+  type: 'test'
+  ...
+# Subtest: an RTSP take: stop reports timing and offsets; the watch copy is made with that offset (sign checked), registered via the webhook, originals byte-identical
+ok 41 - an RTSP take: stop reports timing and offsets; the watch copy is made with that offset (sign checked), registered via the webhook, originals byte-identical
+  ---
+  duration_ms: 31268.403
+  type: 'test'
+  ...
+# Subtest: agent without POWER_STRIP_URL answers power_unconfigured and still starts
+ok 42 - agent without POWER_STRIP_URL answers power_unconfigured and still starts
+  ---
+  duration_ms: 342.528459
+  type: 'test'
+  ...
+# Subtest: agent samples strip health read-only and reports it in diag and the heartbeat
+ok 43 - agent samples strip health read-only and reports it in diag and the heartbeat
+  ---
+  duration_ms: 316.574042
+  type: 'test'
+  ...
+# Subtest: strip health counts consecutive failures when the strip is unreachable
+ok 44 - strip health counts consecutive failures when the strip is unreachable
+  ---
+  duration_ms: 295.896208
+  type: 'test'
+  ...
+# Subtest: agent power op: lights only, mini refused even when listed, no off while recording
+ok 45 - agent power op: lights only, mini refused even when listed, no off while recording
+  ---
+  duration_ms: 338.98025
+  type: 'test'
+  ...
+# Subtest: a healthy studio is ok: every mic heard, unmuted, recorded on its own track, EVO present
+ok 46 - a healthy studio is ok: every mic heard, unmuted, recorded on its own track, EVO present
+  ---
+  duration_ms: 7.0635
+  type: 'test'
+  ...
+# Subtest: mic check fault: EVO 8 unplugged -> fail evo_missing, then recovers to ok
+ok 47 - mic check fault: EVO 8 unplugged -> fail evo_missing, then recovers to ok
+  ---
+  duration_ms: 4.5885
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 2 muted -> fail mic_muted, then recovers to ok
+ok 48 - mic check fault: Mic 2 muted -> fail mic_muted, then recovers to ok
+  ---
+  duration_ms: 1.609334
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 2 fader at -inf -> fail mic_muted, then recovers to ok
+ok 49 - mic check fault: Mic 2 fader at -inf -> fail mic_muted, then recovers to ok
+  ---
+  duration_ms: 1.158666
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 1 digital zero -> fail mic_silent, then recovers to ok
+ok 50 - mic check fault: Mic 1 digital zero -> fail mic_silent, then recovers to ok
+  ---
+  duration_ms: 1.853584
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 1 under -90 dBFS (Take 1) -> warn mic_silent, then recovers to ok
+ok 51 - mic check fault: Mic 1 under -90 dBFS (Take 1) -> warn mic_silent, then recovers to ok
+  ---
+  duration_ms: 1.069042
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 3 meter frozen -> fail mics_frozen, then recovers to ok
+ok 52 - mic check fault: Mic 3 meter frozen -> fail mics_frozen, then recovers to ok
+  ---
+  duration_ms: 1.215833
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 4 sends no meter updates -> fail mics_frozen, then recovers to ok
+ok 53 - mic check fault: Mic 4 sends no meter updates -> fail mics_frozen, then recovers to ok
+  ---
+  duration_ms: 0.840709
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 2 carries Mic 1 (08-18 routing) -> fail mics_identical, then recovers to ok
+ok 54 - mic check fault: Mic 2 carries Mic 1 (08-18 routing) -> fail mics_identical, then recovers to ok
+  ---
+  duration_ms: 2.4325
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 3 not on its track -> fail mic_not_recorded, then recovers to ok
+ok 55 - mic check fault: Mic 3 not on its track -> fail mic_not_recorded, then recovers to ok
+  ---
+  duration_ms: 1.885541
+  type: 'test'
+  ...
+# Subtest: mic check fault: track 4 not recorded -> fail mic_not_recorded, then recovers to ok
+ok 56 - mic check fault: track 4 not recorded -> fail mic_not_recorded, then recovers to ok
+  ---
+  duration_ms: 1.612917
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 4 input deleted -> fail mic_not_recorded, then recovers to ok
+ok 57 - mic check fault: Mic 4 input deleted -> fail mic_not_recorded, then recovers to ok
+  ---
+  duration_ms: 0.918459
+  type: 'test'
+  ...
+# Subtest: mic check fault: Mic 2 muted (its meter reads zero) -> fail mic_muted, then recovers to ok
+ok 58 - mic check fault: Mic 2 muted (its meter reads zero) -> fail mic_muted, then recovers to ok
+  ---
+  duration_ms: 0.903667
+  type: 'test'
+  ...
+# Subtest: identical mics are flagged in pairs, and the pair is reported
+ok 59 - identical mics are flagged in pairs, and the pair is reported
+  ---
+  duration_ms: 0.752625
+  type: 'test'
+  ...
+# Subtest: no meter events at all is meters_unavailable (warn), not a pile of per-mic faults
+ok 60 - no meter events at all is meters_unavailable (warn), not a pile of per-mic faults
+  ---
+  duration_ms: 0.155042
+  type: 'test'
+  ...
+# Subtest: a digital-zero mic is not also called frozen or identical to another silent one
+ok 61 - a digital-zero mic is not also called frozen or identical to another silent one
+  ---
+  duration_ms: 0.423375
+  type: 'test'
+  ...
+# Subtest: meterFrame keeps each input's channel levels and drops malformed entries
+ok 62 - meterFrame keeps each input's channel levels and drops malformed entries
+  ---
+  duration_ms: 0.282458
+  type: 'test'
+  ...
+# Subtest: monitor: an idle check uses a short-lived meters client, closes it, and caches the verdict
+ok 63 - monitor: an idle check uses a short-lived meters client, closes it, and caches the verdict
+  ---
+  duration_ms: 204.752833
+  type: 'test'
+  ...
+# Subtest: monitor: a fault is logged once as WARN, and the recovery once as ok
+ok 64 - monitor: a fault is logged once as WARN, and the recovery once as ok
+  ---
+  duration_ms: 457.523625
+  type: 'test'
+  ...
+# Subtest: monitor: OBS down is level unknown with the reason, never a throw
+ok 65 - monitor: OBS down is level unknown with the reason, never a throw
+  ---
+  duration_ms: 0.464542
+  type: 'test'
+  ...
+# Subtest: monitor: a take keeps one client open; pre-start verdict, in-take alert, master start event, recovery
+ok 66 - monitor: a take keeps one client open; pre-start verdict, in-take alert, master start event, recovery
+  ---
+  duration_ms: 755.071292
+  type: 'test'
+  ...
+# Subtest: A6 routing: bench-1 shape (Mic N on track N+1, RecTracks 2-5) is recorded on every mic
+ok 67 - A6 routing: bench-1 shape (Mic N on track N+1, RecTracks 2-5) is recorded on every mic
+  ---
+  duration_ms: 0.597417
+  type: 'test'
+  ...
+# Subtest: A6 routing: a mic only on a track the recording leaves out is still mic_not_recorded
+ok 68 - A6 routing: a mic only on a track the recording leaves out is still mic_not_recorded
+  ---
+  duration_ms: 0.384917
+  type: 'test'
+  ...
+# Subtest: A6 routing: a mic on no track at all is mic_not_recorded
+ok 69 - A6 routing: a mic on no track at all is mic_not_recorded
+  ---
+  duration_ms: 0.3225
+  type: 'test'
+  ...
+# Subtest: A6 routing: unknown RecTracks or a failed track read is recorded null, never mic_not_recorded
+ok 70 - A6 routing: unknown RecTracks or a failed track read is recorded null, never mic_not_recorded
+  ---
+  duration_ms: 0.632209
+  type: 'test'
+  ...
+# Subtest: A6 routing: each mic carries its route (enabled tracks and the recorded tracks, sorted)
+ok 71 - A6 routing: each mic carries its route (enabled tracks and the recorded tracks, sorted)
+  ---
+  duration_ms: 1.120958
+  type: 'test'
+  ...
+# Subtest: A6 RecTracks read: an empty parameterValue falls back to defaultParameterValue
+ok 72 - A6 RecTracks read: an empty parameterValue falls back to defaultParameterValue
+  ---
+  duration_ms: 0.525834
+  type: 'test'
+  ...
+# Subtest: A6 RecTracks read: an unset Mode uses its default (Simple -> SimpleOutput/RecTracks)
+ok 73 - A6 RecTracks read: an unset Mode uses its default (Simple -> SimpleOutput/RecTracks)
+  ---
+  duration_ms: 0.152584
+  type: 'test'
+  ...
+# Subtest: A6 RecTracks read: both values empty, or the read failing, is unknown (recorded null, no mic_not_recorded)
+ok 74 - A6 RecTracks read: both values empty, or the read failing, is unknown (recorded null, no mic_not_recorded)
+  ---
+  duration_ms: 1.419375
+  type: 'test'
+  ...
+# Subtest: C2 signal: no mic speaking (interface plugged, empty XLR inputs) is 0 of 4 active, whatever the floor
+ok 75 - C2 signal: no mic speaking (interface plugged, empty XLR inputs) is 0 of 4 active, whatever the floor
+  ---
+  duration_ms: 1.974833
+  type: 'test'
+  ...
+# Subtest: C2 signal: one, then four speakers are counted per channel; bleed under the margin is not a mic
+ok 76 - C2 signal: one, then four speakers are counted per channel; bleed under the margin is not a mic
+  ---
+  duration_ms: 1.414125
+  type: 'test'
+  ...
+# Subtest: C2 signal: a hot noise floor needs a clear speech margin; a frozen or absent meter is never active
+ok 77 - C2 signal: a hot noise floor needs a clear speech margin; a frozen or absent meter is never active
+  ---
+  duration_ms: 1.16075
+  type: 'test'
+  ...
+# Subtest: C2: the verdict carries interface_present (the EVO) apart from the signal; "ok" never implies a mic
+ok 78 - C2: the verdict carries interface_present (the EVO) apart from the signal; "ok" never implies a mic
+  ---
+  duration_ms: 706.328042
+  type: 'test'
+  ...
+# Subtest: C2 mic_check: read-only on its own client, closed after; refused while a take owns the meters; OBS down and no meters are reasons
+ok 79 - C2 mic_check: read-only on its own client, closed after; refused while a take owns the meters; OBS down and no meters are reasons
+  ---
+  duration_ms: 353.929708
+  type: 'test'
+  ...
+# Subtest: summarizeTrack: thresholds on raw stats (no ffmpeg)
+ok 80 - summarizeTrack: thresholds on raw stats (no ffmpeg)
+  ---
+  duration_ms: 4.746167
+  type: 'test'
+  ...
+# Subtest: analyzer: exact-zero runs and clipping counted on interleaved float PCM, across odd chunk boundaries
+ok 81 - analyzer: exact-zero runs and clipping counted on interleaved float PCM, across odd chunk boundaries
+  ---
+  duration_ms: 24.912666
+  type: 'test'
+  ...
+# Subtest: a healthy synthetic master is ok on every track
+ok 82 - a healthy synthetic master is ok on every track
+  ---
+  duration_ms: 1655.985791
+  type: 'test'
+  ...
+# Subtest: faults: a dead head bridged across a clap, a digital-zero track, a copied track, a zero dropout, clipping
+ok 83 - faults: a dead head bridged across a clap, a digital-zero track, a copied track, a zero dropout, clipping
+  ---
+  duration_ms: 1893.076333
+  type: 'test'
+  ...
+# Subtest: a clipping mic is reported (warn), its level otherwise fine
+ok 84 - a clipping mic is reported (warn), its level otherwise fine
+  ---
+  duration_ms: 1063.890625
+  type: 'test'
+  ...
+# Subtest: no master, a master without audio, and a cancelled check are level unknown with a reason
+ok 85 - no master, a master without audio, and a cancelled check are level unknown with a reason
+  ---
+  duration_ms: 1945.947417
+  type: 'test'
+  ...
+# Subtest: Take 1 replay: Mic 1 is flagged for its dead first 14.7 s; the 09-26 master is ok
+ok 86 - Take 1 replay: Mic 1 is flagged for its dead first 14.7 s; the 09-26 master is ok # SKIP Take 1 media not on this machine
+  ---
+  duration_ms: 0.204875
+  type: 'test'
+  ...
+# Subtest: parseDeadline: ISO within 12 h only
+ok 87 - parseDeadline: ISO within 12 h only
+  ---
+  duration_ms: 1.225541
+  type: 'test'
+  ...
+# Subtest: 04-2: before the deadline nothing happens; at it exactly one Stop request for that take
+ok 88 - 04-2: before the deadline nothing happens; at it exactly one Stop request for that take
+  ---
+  duration_ms: 6.154542
+  type: 'test'
+  ...
+# Subtest: 04-3: the deadline survives an agent restart; a restart after the take ended forgets it
+ok 89 - 04-3: the deadline survives an agent restart; a restart after the take ended forgets it
+  ---
+  duration_ms: 2.194292
+  type: 'test'
+  ...
+# Subtest: 04-3: a manual Stop at the boundary, or a newer take, is never stopped by the old deadline
+ok 90 - 04-3: a manual Stop at the boundary, or a newer take, is never stopped by the old deadline
+  ---
+  duration_ms: 1.946541
+  type: 'test'
+  ...
+# Subtest: 04-2: clock skew (Worker says too_early) retries every 5 s, then succeeds once
+ok 91 - 04-2: clock skew (Worker says too_early) retries every 5 s, then succeeds once
+  ---
+  duration_ms: 2.844708
+  type: 'test'
+  ...
+# Subtest: 04-2: Worker unreachable for 60 s after the deadline: the Mini stops that take itself, then reports until recorded
+ok 92 - 04-2: Worker unreachable for 60 s after the deadline: the Mini stops that take itself, then reports until recorded
+  ---
+  duration_ms: 6.934333
+  type: 'test'
+  ...
+# Subtest: 04-3: a take paused past the deadline still counts as running
+ok 93 - 04-3: a take paused past the deadline still counts as running
+  ---
+  duration_ms: 1.644459
+  type: 'test'
+  ...
+# Subtest: bootstrap.sh and stamp-bootstrap.sh parse under /bin/bash 3.2
+ok 94 - bootstrap.sh and stamp-bootstrap.sh parse under /bin/bash 3.2
+  ---
+  duration_ms: 18.883333
+  type: 'test'
+  ...
+# Subtest: everything runs from main(), called on the last line (a cut-off download runs nothing)
+ok 95 - everything runs from main(), called on the last line (a cut-off download runs nothing)
+  ---
+  duration_ms: 23.062667
+  type: 'test'
+  ...
+# Subtest: an unstamped script refuses before downloading anything
+ok 96 - an unstamped script refuses before downloading anything
+  ---
+  duration_ms: 84.927125
+  type: 'test'
+  ...
+# Subtest: stamp-bootstrap.sh refuses bad values and replaces exactly the five lines
+ok 97 - stamp-bootstrap.sh refuses bad values and replaces exactly the five lines
+  ---
+  duration_ms: 119.656416
+  type: 'test'
+  ...
+# Subtest: a wrong install.sh hash stops before any code is used or anything is installed
+ok 98 - a wrong install.sh hash stops before any code is used or anything is installed
+  ---
+  duration_ms: 894.929833
+  type: 'test'
+  ...
+# Subtest: new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+ok 99 - new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+  ---
+  duration_ms: 1676.583417
+  type: 'test'
+  ...
+# Subtest: hidden input: echo is off for every password and back on after; plain answers are not hidden
+ok 100 - hidden input: echo is off for every password and back on after; plain answers are not hidden
+  ---
+  duration_ms: 1352.295167
+  type: 'test'
+  ...
+# Subtest: empty answers leave optional keys out; the power strip is skipped by default
+ok 101 - empty answers leave optional keys out; the power strip is skipped by default
+  ---
+  duration_ms: 1271.326917
+  type: 'test'
+  ...
+# Subtest: update path (existing plist): no code, no questions, no settings file, no --obs-launcher
+ok 102 - update path (existing plist): no code, no questions, no settings file, no --obs-launcher
+  ---
+  duration_ms: 678.535084
+  type: 'test'
+  ...
+# Subtest: a code on a Mini that is already set up is refused before it is sent
+ok 103 - a code on a Mini that is already set up is refused before it is sent
+  ---
+  duration_ms: 130.268625
+  type: 'test'
+  ...
+# Subtest: a new Mini without a code stops and says how to get one
+ok 104 - a new Mini without a code stops and says how to get one
+  ---
+  duration_ms: 115.760709
+  type: 'test'
+  ...
+# Subtest: setup code answers: 404, 429, 503, network error each stop with nothing installed
+ok 105 - setup code answers: 404, 429, 503, network error each stop with nothing installed
+  ---
+  duration_ms: 3417.348459
+  type: 'test'
+  ...
+# Subtest: a malformed code is refused without calling the endpoint
+ok 106 - a malformed code is refused without calling the endpoint
+  ---
+  duration_ms: 1038.152625
+  type: 'test'
+  ...
+# Subtest: a bad answer from the cloud (bad key name, line break, building mismatch) stops before install
+ok 107 - a bad answer from the cloud (bad key name, line break, building mismatch) stops before install
+  ---
+  duration_ms: 4524.356959
+  type: 'test'
+  ...
+# Subtest: install.sh failure modes map to exit codes and the settings file is still removed
+ok 108 - install.sh failure modes map to exit codes and the settings file is still removed
+  ---
+  duration_ms: 3955.646334
+  type: 'test'
+  ...
+# Subtest: --dry-run on a new Mini uses no code and passes --dry-run with placeholders only
+ok 109 - --dry-run on a new Mini uses no code and passes --dry-run with placeholders only
+  ---
+  duration_ms: 691.695416
+  type: 'test'
+  ...
+# Subtest: --rollback passes through (with a folder) and skips the relay
+ok 110 - --rollback passes through (with a folder) and skips the relay
+  ---
+  duration_ms: 667.012875
+  type: 'test'
+  ...
+# Subtest: relay: certificate waiting -> relay kit verified, extracted outside the temp folder, run with host + room
+ok 111 - relay: certificate waiting -> relay kit verified, extracted outside the temp folder, run with host + room
+  ---
+  duration_ms: 1452.287625
+  type: 'test'
+  ...
+# Subtest: relay on an update takes the room from the plist BUILDING_ID
+ok 112 - relay on an update takes the room from the plist BUILDING_ID
+  ---
+  duration_ms: 824.224708
+  type: 'test'
+  ...
+# Subtest: relay failure is reported (exit 3) and does not roll back the agent
+ok 113 - relay failure is reported (exit 3) and does not roll back the agent
+  ---
+  duration_ms: 1615.179417
+  type: 'test'
+  ...
+# Subtest: relay kit with a wrong hash or an extra file is refused (exit 3), agent untouched
+ok 114 - relay kit with a wrong hash or an extra file is refused (exit 3), agent untouched
+  ---
+  duration_ms: 1695.43675
+  type: 'test'
+  ...
+# Subtest: relay is skipped with --no-relay, with two certificates, or when the release has no kit
+ok 115 - relay is skipped with --no-relay, with two certificates, or when the release has no kit
+  ---
+  duration_ms: 4077.553834
+  type: 'test'
+  ...
+# Subtest: no terminal to answer in: stops before downloading
+ok 116 - no terminal to answer in: stops before downloading
+  ---
+  duration_ms: 147.725
+  type: 'test'
+  ...
+# Subtest: test hooks are honoured only with ES_BOOT_TEST=1
+ok 117 - test hooks are honoured only with ES_BOOT_TEST=1
+  ---
+  duration_ms: 0.666875
+  type: 'test'
+  ...
+# Subtest: bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reject the whole update)
+ok 118 - bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reject the whole update)
+  ---
+  duration_ms: 1.173792
+  type: 'test'
+  ...
+# Subtest: OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins
+ok 119 - OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins
+  ---
+  duration_ms: 2614.314833
+  type: 'test'
+  ...
+# Subtest: install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED
+ok 120 - install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED
+  ---
+  duration_ms: 687.199875
+  type: 'test'
+  ...
+# Subtest: R46: a Mini running a NEWER agent stops before any download (DOWNGRADE REFUSED)
+ok 121 - R46: a Mini running a NEWER agent stops before any download (DOWNGRADE REFUSED)
+  ---
+  duration_ms: 142.502042
+  type: 'test'
+  ...
+# Subtest: R46: string order is not used ("2026.11.09-10" running is newer than "2026.11.09-1")
+ok 122 - R46: string order is not used ("2026.11.09-10" running is newer than "2026.11.09-1")
+  ---
+  duration_ms: 142.825583
+  type: 'test'
+  ...
+# Subtest: R46: a running lane build cannot be ordered: stop, nothing downloaded
+ok 123 - R46: a running lane build cannot be ordered: stop, nothing downloaded
+  ---
+  duration_ms: 133.358125
+  type: 'test'
+  ...
+# Subtest: R46: an older or equal running agent continues to install.sh, which re-checks
+ok 124 - R46: an older or equal running agent continues to install.sh, which re-checks
+  ---
+  duration_ms: 1263.364541
+  type: 'test'
+  ...
+# Subtest: R46: install.sh refusing a downgrade is reported as STOPPED (exit 1), not a failed install
+ok 125 - R46: install.sh refusing a downgrade is reported as STOPPED (exit 1), not a failed install
+  ---
+  duration_ms: 628.303042
+  type: 'test'
+  ...
+# Subtest: E15: a second property enrols as its own building; nothing names bench-1
+ok 126 - E15: a second property enrols as its own building; nothing names bench-1
+  ---
+  duration_ms: 1567.1455
+  type: 'test'
+  ...
+# Subtest: package script passes bash 3.2 syntax check
+ok 127 - package script passes bash 3.2 syntax check
+  ---
+  duration_ms: 8.120041
+  type: 'test'
+  ...
+# Subtest: package for 20230f2 / 2026.11.05-1 reproduces the 2026-11-05 tar byte for byte
+ok 128 - package for 20230f2 / 2026.11.05-1 reproduces the 2026-11-05 tar byte for byte
+  ---
+  duration_ms: 4374.250375
+  type: 'test'
+  ...
+# Subtest: package script refuses a version that does not match the commit
+ok 129 - package script refuses a version that does not match the commit
+  ---
+  duration_ms: 112.246333
+  type: 'test'
+  ...
+# Subtest: tools commit HEAD: tar unchanged; install.sh, relay kit and stamped bootstrap match RELEASE.txt
+ok 130 - tools commit HEAD: tar unchanged; install.sh, relay kit and stamped bootstrap match RELEASE.txt
+  ---
+  duration_ms: 10416.191459
+  type: 'test'
+  ...
+# Subtest: default tools commit = the agent commit: 20230f2 has no starter or relay kit, RELEASE.txt says none
+ok 131 - default tools commit = the agent commit: 20230f2 has no starter or relay kit, RELEASE.txt says none
+  ---
+  duration_ms: 4578.962291
+  type: 'test'
+  ...
+# Subtest: fleet-release/1 completeness: a module required by a listed module but missing from modules.txt fails the build
+ok 132 - fleet-release/1 completeness: a module required by a listed module but missing from modules.txt fails the build
+  ---
+  duration_ms: 798.127959
+  type: 'test'
+  ...
+# Subtest: probeCameras treats any HTTP response as reachable
+ok 133 - probeCameras treats any HTTP response as reachable
+  ---
+  duration_ms: 6.175917
+  type: 'test'
+  ...
+# Subtest: probeCameras classifies a rejected fetch as down
+ok 134 - probeCameras classifies a rejected fetch as down
+  ---
+  duration_ms: 0.643583
+  type: 'test'
+  ...
+# Subtest: probeCameras classifies an aborted request as down
+ok 135 - probeCameras classifies an aborted request as down
+  ---
+  duration_ms: 5.258166
+  type: 'test'
+  ...
+# Subtest: probeCameras runs mixed cameras in parallel and never throws
+ok 136 - probeCameras runs mixed cameras in parallel and never throws
+  ---
+  duration_ms: 11.950041
+  type: 'test'
+  ...
+# Subtest: real VX61AS fixtures parse duplicate focus, separate bright, and tally JSON
+ok 137 - real VX61AS fixtures parse duplicate focus, separate bright, and tally JSON
+  ---
+  duration_ms: 2.447917
+  type: 'test'
+  ...
+# Subtest: fixture snapshot keeps each camera namespace separate and stores device
+ok 138 - fixture snapshot keeps each camera namespace separate and stores device
+  ---
+  duration_ms: 8.454542
+  type: 'test'
+  ...
+# Subtest: fixture restore writes only cam3 drift, skips auto-mode settings, and verifies namespaces
+ok 139 - fixture restore writes only cam3 drift, skips auto-mode settings, and verifies namespaces
+  ---
+  duration_ms: 2.803583
+  type: 'test'
+  ...
+# Subtest: explicit manual white-balance token restores red and blue gain mode-first
+ok 140 - explicit manual white-balance token restores red and blue gain mode-first
+  ---
+  duration_ms: 0.455375
+  type: 'test'
+  ...
+# Subtest: parses quoted and unquoted Digest challenges and selects auth
+ok 141 - parses quoted and unquoted Digest challenges and selects auth
+  ---
+  duration_ms: 4.0975
+  type: 'test'
+  ...
+# Subtest: buildAuthorization matches RFC 7616 section 3.9.1 MD5 and SHA-256 examples
+ok 142 - buildAuthorization matches RFC 7616 section 3.9.1 MD5 and SHA-256 examples
+  ---
+  duration_ms: 1.418833
+  type: 'test'
+  ...
+# Subtest: requestWithDigest closes both requests, retries after 401, and returns success
+ok 143 - requestWithDigest closes both requests, retries after 401, and returns success
+  ---
+  duration_ms: 34.240333
+  type: 'test'
+  ...
+# Subtest: requestWithDigest sends a PUT body and extra headers on both attempts and signs the PUT method
+ok 144 - requestWithDigest sends a PUT body and extra headers on both attempts and signs the PUT method
+  ---
+  duration_ms: 9.623708
+  type: 'test'
+  ...
+# Subtest: requestWithDigest preserves a failed authentication and honours the whole timeout
+ok 145 - requestWithDigest preserves a failed authentication and honours the whole timeout
+  ---
+  duration_ms: 70.791166
+  type: 'test'
+  ...
+# Subtest: sampleDiskUsage returns filesystem capacity for a real directory
+ok 146 - sampleDiskUsage returns filesystem capacity for a real directory
+  ---
+  duration_ms: 7.359375
+  type: 'test'
+  ...
+# Subtest: sampleDiskUsage returns null for a missing directory
+ok 147 - sampleDiskUsage returns null for a missing directory
+  ---
+  duration_ms: 1.49475
+  type: 'test'
+  ...
+# Subtest: vectors: valid versions parse, invalid ones (lane builds, bad dates, padding) do not
+ok 148 - vectors: valid versions parse, invalid ones (lane builds, bad dates, padding) do not
+  ---
+  duration_ms: 2.031292
+  type: 'test'
+  ...
+# Subtest: vectors: compare is numeric (date, N), null when not comparable
+ok 149 - vectors: compare is numeric (date, N), null when not comparable
+  ---
+  duration_ms: 0.430083
+  type: 'test'
+  ...
+# Subtest: checkTarget: the 2026-11-12 bench case (registry 2026.11.05-1 over running 2026.11.09-1) is refused
+ok 150 - checkTarget: the 2026-11-12 bench case (registry 2026.11.05-1 over running 2026.11.09-1) is refused
+  ---
+  duration_ms: 0.429792
+  type: 'test'
+  ...
+# Subtest: checkTarget: no target, short commit, malformed version, unknown running, other commit, bad digest
+ok 151 - checkTarget: no target, short commit, malformed version, unknown running, other commit, bad digest
+  ---
+  duration_ms: 0.38525
+  type: 'test'
+  ...
+# Subtest: checkTarget: forward, same-version reinstall, and an AUTHORISED rollback are allowed
+ok 152 - checkTarget: forward, same-version reinstall, and an AUTHORISED rollback are allowed
+  ---
+  duration_ms: 1.621875
+  type: 'test'
+  ...
+# Subtest: pinnedRawBase: the default branch URL becomes the target commit; a mirror is kept
+ok 153 - pinnedRawBase: the default branch URL becomes the target commit; a mirror is kept
+  ---
+  duration_ms: 0.217958
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: every refusal happens before any network call and touches nothing
+ok 154 - runSelfUpdate: every refusal happens before any network call and touches nothing
+  ---
+  duration_ms: 22.538375
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: staged code that is not the target version is refused at verify (nothing swapped)
+ok 155 - runSelfUpdate: staged code that is not the target version is refused at verify (nothing swapped)
+  ---
+  duration_ms: 2678.562375
+  type: 'test'
+  ...
+# [self-update] swapped 23 module(s) to 2026.11.09-1 dddddddddddddddddddddddddddddddddddddddd; restart pending
+# Subtest: runSelfUpdate: a module-set digest mismatch is refused; the right digest installs and records version + commit
+ok 156 - runSelfUpdate: a module-set digest mismatch is refused; the right digest installs and records version + commit
+  ---
+  duration_ms: 3854.880417
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: one tampered module fails the digest, so a mirror cannot swap code in
+ok 157 - runSelfUpdate: one tampered module fails the digest, so a mirror cannot swap code in
+  ---
+  duration_ms: 1742.179583
+  type: 'test'
+  ...
+# [self-update] swapped 23 module(s) to main-tip; restart pending
+# Subtest: R46 fail-before: the pre-guard self-update (c2b719f) installs whatever the base serves, with no target at all
+ok 158 - R46 fail-before: the pre-guard self-update (c2b719f) installs whatever the base serves, with no target at all
+  ---
+  duration_ms: 2114.095
+  type: 'test'
+  ...
+# worst-case heartbeat last_state bytes: 2024
+# (node:52228) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: heartbeat: the worst-case last_state, mic routes and webhook_pending included, stays under the Worker's 2048-byte cap
+ok 159 - heartbeat: the worst-case last_state, mic routes and webhook_pending included, stays under the Worker's 2048-byte cap
+  ---
+  duration_ms: 3.397416
+  type: 'test'
+  ...
+# Subtest: heartbeat: a state that would overflow drops the mic routes first, then the per-mic detail
+ok 160 - heartbeat: a state that would overflow drops the mic routes first, then the per-mic detail
+  ---
+  duration_ms: 0.5165
+  type: 'test'
+  ...
+# Subtest: compactAudio keeps the contract fields plus route, and nothing else
+ok 161 - compactAudio keeps the contract fields plus route, and nothing else
+  ---
+  duration_ms: 0.258666
+  type: 'test'
+  ...
+# Subtest: C2: compactAudio carries interface_present and the full signal (no floor); the heartbeat sends it minimal and still fits the cap
+ok 162 - C2: compactAudio carries interface_present and the full signal (no floor); the heartbeat sends it minimal and still fits the cap
+  ---
+  duration_ms: 0.439875
+  type: 'test'
+  ...
+# Subtest: heartbeat slot: once a minute; a failed or hung poll leaves the slot open so the next poll retries it
+ok 163 - heartbeat slot: once a minute; a failed or hung poll leaves the slot open so the next poll retries it
+  ---
+  duration_ms: 0.670709
+  type: 'test'
+  ...
+# Subtest: bash 3.2 parses the installer
+ok 164 - bash 3.2 parses the installer
+  ---
+  duration_ms: 7.250458
+  type: 'test'
+  ...
+# Subtest: pinned MediaMTX tar is v1.21.3 darwin_arm64 with the release SHA-256
+ok 165 - pinned MediaMTX tar is v1.21.3 darwin_arm64 with the release SHA-256
+  ---
+  duration_ms: 0.545875
+  type: 'test'
+  ...
+# Subtest: fresh install: relay running, files rendered, key 600, inbox emptied, report SUCCESS
+ok 166 - fresh install: relay running, files rendered, key 600, inbox emptied, report SUCCESS
+  ---
+  duration_ms: 3292.923208
+  type: 'test'
+  ...
+# Subtest: --status reads back a running relay and changes nothing
+ok 167 - --status reads back a running relay and changes nothing
+  ---
+  duration_ms: 3006.138708
+  type: 'test'
+  ...
+# Subtest: re-run reuses the installed certificate and backs up the previous install
+ok 168 - re-run reuses the installed certificate and backs up the previous install
+  ---
+  duration_ms: 4879.119917
+  type: 'test'
+  ...
+# Subtest: SHA-256 mismatch stops before anything is written
+ok 169 - SHA-256 mismatch stops before anything is written
+  ---
+  duration_ms: 796.118584
+  type: 'test'
+  ...
+# Subtest: certificate for another host, expiring, or with the wrong key is refused
+ok 170 - certificate for another host, expiring, or with the wrong key is refused
+  ---
+  duration_ms: 1100.041958
+  type: 'test'
+  ...
+# Subtest: no certificate: clear stop, nothing written
+ok 171 - no certificate: clear stop, nothing written
+  ---
+  duration_ms: 673.80625
+  type: 'test'
+  ...
+# Subtest: a tar without a top-level mediamtx binary is refused
+ok 172 - a tar without a top-level mediamtx binary is refused
+  ---
+  duration_ms: 813.504416
+  type: 'test'
+  ...
+# Subtest: failed readback on an update puts the previous relay back
+not ok 173 - failed readback on an update puts the previous relay back
+  ---
+  duration_ms: 12575.948708
+  type: 'test'
+  location: '/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-preview-relay.test.js:268:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /api 127\.0\.0\.1:\d+: v1\.21\.3/. Input:
+    
+    '===== ES PREVIEW RELAY STATUS =====\n' +
+      'launchagent: /var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-relay-test-Bgx8SD/home dir/Library/LaunchAgents/com.es.preview-relay.plist\n' +
+      'launchd: loaded, pid 53426\n'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    ===== ES PREVIEW RELAY STATUS =====
+    launchagent: /var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-relay-test-Bgx8SD/home dir/Library/LaunchAgents/com.es.preview-relay.plist
+    launchd: loaded, pid 53426
+    
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-preview-relay.test.js:278:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: failed readback on a first install leaves nothing behind
+ok 174 - failed readback on a first install leaves nothing behind
+  ---
+  duration_ms: 2844.3185
+  type: 'test'
+  ...
+# Subtest: --dry-run checks and stages but installs nothing
+ok 175 - --dry-run checks and stages but installs nothing
+  ---
+  duration_ms: 860.299834
+  type: 'test'
+  ...
+# Subtest: --uninstall stops the relay and moves its files to a backup
+ok 176 - --uninstall stops the relay and moves its files to a backup
+  ---
+  duration_ms: 3086.524875
+  type: 'test'
+  ...
+# Subtest: a port held by another program stops the install
+ok 177 - a port held by another program stops the install
+  ---
+  duration_ms: 636.278875
+  type: 'test'
+  ...
+# Subtest: output never contains the private key
+ok 178 - output never contains the private key
+  ---
+  duration_ms: 2888.974708
+  type: 'test'
+  ...
+# Subtest: runs outside a clone with ES_RELAY_SRC; without it the bare copy stops cleanly
+ok 179 - runs outside a clone with ES_RELAY_SRC; without it the bare copy stops cleanly
+  ---
+  duration_ms: 2831.436959
+  type: 'test'
+  ...
+# Subtest: installer and launcher shell scripts pass bash syntax checks
+ok 180 - installer and launcher shell scripts pass bash syntax checks
+  ---
+  duration_ms: 17.804334
+  type: 'test'
+  ...
+# Subtest: installer never ships an agent plist template and supports the opt-in OBS launcher
+ok 181 - installer never ships an agent plist template and supports the opt-in OBS launcher
+  ---
+  duration_ms: 0.949
+  type: 'test'
+  ...
+# Subtest: --obs-launcher turns macOS session restore off so only the launcher starts OBS; uninstall restores it
+ok 182 - --obs-launcher turns macOS session restore off so only the launcher starts OBS; uninstall restores it
+  ---
+  duration_ms: 0.381542
+  type: 'test'
+  ...
+# Subtest: OBS launcher only sends TERM to a proven dialog-blocked process and no longer passes the removed flag
+ok 183 - OBS launcher only sends TERM to a proven dialog-blocked process and no longer passes the removed flag
+  ---
+  duration_ms: 0.25325
+  type: 'test'
+  ...
+# Subtest: power cut or restart: cold login archives the marker from before this boot and OBS starts with no dialog
+ok 184 - power cut or restart: cold login archives the marker from before this boot and OBS starts with no dialog
+  ---
+  duration_ms: 2191.814708
+  type: 'test'
+  ...
+# Subtest: normal restart where OBS quit cleanly: no markers, nothing archived, OBS starts
+ok 185 - normal restart where OBS quit cleanly: no markers, nothing archived, OBS starts
+  ---
+  duration_ms: 1103.892792
+  type: 'test'
+  ...
+# Subtest: crash during this boot: its marker is left, OBS is started once and the dialog raises an alert
+ok 186 - crash during this boot: its marker is left, OBS is started once and the dialog raises an alert
+  ---
+  duration_ms: 2897.568333
+  type: 'test'
+  ...
+# Subtest: markers from before and since this boot: only the old one is archived
+ok 187 - markers from before and since this boot: only the old one is archived
+  ---
+  duration_ms: 2836.388334
+  type: 'test'
+  ...
+# Subtest: not a cold login (installer reloaded mid-day): markers are left as they are
+ok 188 - not a cold login (installer reloaded mid-day): markers are left as they are
+  ---
+  duration_ms: 2419.043334
+  type: 'test'
+  ...
+# Subtest: login time or boot time unknown: markers are left as they are
+ok 189 - login time or boot time unknown: markers are left as they are
+  ---
+  duration_ms: 5059.966959
+  type: 'test'
+  ...
+# Subtest: a macOS-reopened OBS stuck at the dialog is stopped and relaunched after its markers are archived
+ok 190 - a macOS-reopened OBS stuck at the dialog is stopped and relaunched after its markers are archived
+  ---
+  duration_ms: 1628.421042
+  type: 'test'
+  ...
+# Subtest: same-boot crash or extra marker does not allow recovery of a running OBS
+ok 191 - same-boot crash or extra marker does not allow recovery of a running OBS
+  ---
+  duration_ms: 2663.364125
+  type: 'test'
+  ...
+# Subtest: a reopened OBS that finished startup is never stopped, even with a preboot marker
+ok 192 - a reopened OBS that finished startup is never stopped, even with a preboot marker
+  ---
+  duration_ms: 929.970708
+  type: 'test'
+  ...
+# Subtest: an OBS opened by hand right after login and recording is left alone with no alert
+ok 193 - an OBS opened by hand right after login and recording is left alone with no alert
+  ---
+  duration_ms: 838.791458
+  type: 'test'
+  ...
+# Subtest: someone at the Mini answers the dialog: Normal Mode is logged, Safe Mode raises an alert
+ok 194 - someone at the Mini answers the dialog: Normal Mode is logged, Safe Mode raises an alert
+  ---
+  duration_ms: 2186.779584
+  type: 'test'
+  ...
+# Subtest: OBS writes no new log, or stops at another prompt: alert, and an old log is not mistaken for this run
+ok 195 - OBS writes no new log, or stops at another prompt: alert, and an old log is not mistaken for this run
+  ---
+  duration_ms: 5186.547958
+  type: 'test'
+  ...
+# Subtest: agent release version is 2026.11.09-1 (server.js and package.json; relay ready wait)
+ok 196 - agent release version is 2026.11.09-1 (server.js and package.json; relay ready wait)
+  ---
+  duration_ms: 0.589083
+  type: 'test'
+  ...
+# Subtest: modules.txt ships every local module server.js needs, followed through every require
+ok 197 - modules.txt ships every local module server.js needs, followed through every require
+  ---
+  duration_ms: 2.2125
+  type: 'test'
+  ...
+# Subtest: modules.txt ships the Build 42 modules server.js requires
+ok 198 - modules.txt ships the Build 42 modules server.js requires
+  ---
+  duration_ms: 0.175875
+  type: 'test'
+  ...
+# Subtest: installer v2 has no fixed env-key list (power strip keys are carried like every other key) and modules.txt ships power.js
+ok 199 - installer v2 has no fixed env-key list (power strip keys are carried like every other key) and modules.txt ships power.js
+  ---
+  duration_ms: 0.210708
+  type: 'test'
+  ...
+# Subtest: modules.txt lists only .js runtime modules (deployed self-update rejects anything else)
+ok 200 - modules.txt lists only .js runtime modules (deployed self-update rejects anything else)
+  ---
+  duration_ms: 0.1705
+  type: 'test'
+  ...
+# Subtest: OBS launcher runs from Application Support, never ~/Documents (launchd bash gets EPERM there)
+ok 201 - OBS launcher runs from Application Support, never ~/Documents (launchd bash gets EPERM there)
+  ---
+  duration_ms: 825.871291
+  type: 'test'
+  ...
+# Subtest: install.sh v2 is bash 3.2 syntax-clean and avoids bash 4 features
+ok 202 - install.sh v2 is bash 3.2 syntax-clean and avoids bash 4 features
+  ---
+  duration_ms: 9.469083
+  type: 'test'
+  ...
+# Subtest: install.sh v2 never downloads from GitHub main and never installs under ~/Documents
+ok 203 - install.sh v2 never downloads from GitHub main and never installs under ~/Documents
+  ---
+  duration_ms: 0.602083
+  type: 'test'
+  ...
+# Subtest: (a) fail-before: v1 (20230f2) drops hand-set RTSP_CAPTURE and WATCH_HW; v2 keeps every key and value
+ok 204 - (a) fail-before: v1 (20230f2) drops hand-set RTSP_CAPTURE and WATCH_HW; v2 keeps every key and value
+  ---
+  duration_ms: 14696.509625
+  type: 'test'
+  ...
+# Subtest: (b) fail-before: v1 rewrites the plist and reloads while recording; v2 refuses and writes nothing
+ok 205 - (b) fail-before: v1 rewrites the plist and reloads while recording; v2 refuses and writes nothing
+  ---
+  duration_ms: 4332.159292
+  type: 'test'
+  ...
+# Subtest: (b) v2 refuses while paused, with uploads queued, with an active upload, or with watch copies pending
+ok 206 - (b) v2 refuses while paused, with uploads queued, with an active upload, or with watch copies pending
+  ---
+  duration_ms: 9370.360625
+  type: 'test'
+  ...
+# Subtest: R47: v2 refuses an undelivered or unreadable upload webhook outbox before changing the runtime
+ok 207 - R47: v2 refuses an undelivered or unreadable upload webhook outbox before changing the runtime
+  ---
+  duration_ms: 4498.118792
+  type: 'test'
+  ...
+# Subtest: (b) v2 stops when a plist exists but the agent does not answer
+ok 208 - (b) v2 stops when a plist exists but the agent does not answer
+  ---
+  duration_ms: 1335.774584
+  type: 'test'
+  ...
+# Subtest: (c) fail-before: v1 standalone installs a tampered module from the raw URL; v2 refuses a hash mismatch
+not ok 209 - (c) fail-before: v1 standalone installs a tampered module from the raw URL; v2 refuses a hash mismatch
+  ---
+  duration_ms: 4516.402416
+  type: 'test'
+  location: '/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:409:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /package SHA-256 MISMATCH/. Input:
+    
+    '[es-mini] preflight: macOS 26.5.2 (arm64), installer 2026.11.12-v3\n' +
+      '[ok] Homebrew: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/brew\n' +
+      '[ok] Node v22.22.0 at /opt/homebrew/Cellar/node@22/22.22.0/bin/node\n' +
+      '[ok] ffmpeg: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/ffmpeg\n' +
+      '[ok] ffprobe: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/ffprobe\n' +
+      '[ok] OBS 32.1.0\n' +
+      '[ok] OBS plugin source-record\n' +
+      '[ok] OBS plugin distroav\n' +
+      '[es-mini] FileVault: Off. Auto-restart after power loss: 1\n' +
+      "[es-mini] Reminder: the agent runs only while this user is logged in. After a power cut someone (or auto-login) must log in. This is the property's login policy, not changed here.\n" +
+      '[ok] free disk: 47 GiB\n' +
+      '[es-mini] live install: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/home/Documents/es-mini-agent\n' +
+      '[es-mini] live plist env keys (24): AWS_ROLE_ARN BUILDING_ID FFMPEG_BIN OBS_RECORD_DIR OBS_SOURCES OBS_WS_PASSWORD OBS_WS_URL PORT POWER_OUTLETS_SWITCHABLE POWER_STRIP_PASS POWER_STRIP_URL POWER_STRIP_USER PTZ_HTTP_PASS PTZ_HTTP_USER RECORD_CONTROL_KEY RECORD_POLL_URL RTSP_CAPTURE S3_ACCESS_KEY_ID S3_BUCKET S3_ENDPOINT S3_REGION S3_SECRET_ACCESS_KEY UPLOAD_CONFIRMED_WEBHOOK_URL WATCH_HW\n' +
+      '[es-mini] running now: agent 2026.11.05-1\n' +
+      '[error] same version 2026.11.05-1 but a different commit (running 05e659c, package 20230f2). Not continuing; tell Anna.\n' +
+      '\n' +
+      'STOPPED: nothing was changed by this step.\n'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    [es-mini] preflight: macOS 26.5.2 (arm64), installer 2026.11.12-v3
+    [ok] Homebrew: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/brew
+    [ok] Node v22.22.0 at /opt/homebrew/Cellar/node@22/22.22.0/bin/node
+    [ok] ffmpeg: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/ffmpeg
+    [ok] ffprobe: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/bin/ffprobe
+    [ok] OBS 32.1.0
+    [ok] OBS plugin source-record
+    [ok] OBS plugin distroav
+    [es-mini] FileVault: Off. Auto-restart after power loss: 1
+    [es-mini] Reminder: the agent runs only while this user is logged in. After a power cut someone (or auto-login) must log in. This is the property's login policy, not changed here.
+    [ok] free disk: 47 GiB
+    [es-mini] live install: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-HqQVWJ/home/Documents/es-mini-agent
+    [es-mini] live plist env keys (24): AWS_ROLE_ARN BUILDING_ID FFMPEG_BIN OBS_RECORD_DIR OBS_SOURCES OBS_WS_PASSWORD OBS_WS_URL PORT POWER_OUTLETS_SWITCHABLE POWER_STRIP_PASS POWER_STRIP_URL POWER_STRIP_USER PTZ_HTTP_PASS PTZ_HTTP_USER RECORD_CONTROL_KEY RECORD_POLL_URL RTSP_CAPTURE S3_ACCESS_KEY_ID S3_BUCKET S3_ENDPOINT S3_REGION S3_SECRET_ACCESS_KEY UPLOAD_CONFIRMED_WEBHOOK_URL WATCH_HW
+    [es-mini] running now: agent 2026.11.05-1
+    [error] same version 2026.11.05-1 but a different commit (running 05e659c, package 20230f2). Not continuing; tell Anna.
+    
+    STOPPED: nothing was changed by this step.
+    
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:431:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: (c) v2 refuses when a file does not match the per-file sums, even with the right tar hash
+ok 210 - (c) v2 refuses when a file does not match the per-file sums, even with the right tar hash
+  ---
+  duration_ms: 2764.334292
+  type: 'test'
+  ...
+# Subtest: (c) v2 refuses a release URL that points at a branch
+ok 211 - (c) v2 refuses a release URL that points at a branch
+  ---
+  duration_ms: 48.6525
+  type: 'test'
+  ...
+# Subtest: v2 install: verified runtime outside ~/Documents, backup verified, full readback, names-only report
+ok 212 - v2 install: verified runtime outside ~/Documents, backup verified, full readback, names-only report
+  ---
+  duration_ms: 8643.444708
+  type: 'test'
+  ...
+# Subtest: v2 --set changes only the named key and reports only its name
+ok 213 - v2 --set changes only the named key and reports only its name
+  ---
+  duration_ms: 8460.398084
+  type: 'test'
+  ...
+# Subtest: (d) fail-before: v1 keeps no backup and has no --rollback; v2 --rollback restores the plist byte for byte
+not ok 214 - (d) fail-before: v1 keeps no backup and has no --rollback; v2 --rollback restores the plist byte for byte
+  ---
+  duration_ms: 10532.745375
+  type: 'test'
+  location: '/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:527:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    /Users/annabui/code/_worktrees/es-unified/s09-mini/install.sh: line 324: LIVE: unbound variable
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:539:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: (d) v2 --rollback refuses while recording
+ok 215 - (d) v2 --rollback refuses while recording
+  ---
+  duration_ms: 9553.300042
+  type: 'test'
+  ...
+# Subtest: v2 rolls back by itself when the new runtime crash-loops after the swap
+ok 216 - v2 rolls back by itself when the new runtime crash-loops after the swap
+  ---
+  duration_ms: 13986.302458
+  type: 'test'
+  ...
+# Subtest: v2 rolls back by itself when the relay refuses the key (401)
+ok 217 - v2 rolls back by itself when the relay refuses the key (401)
+  ---
+  duration_ms: 9978.53675
+  type: 'test'
+  ...
+# Subtest: (e) v2 re-run with the same version changes nothing
+ok 218 - (e) v2 re-run with the same version changes nothing
+  ---
+  duration_ms: 11178.025084
+  type: 'test'
+  ...
+# Subtest: (f) v2 --dry-run verifies everything and writes nothing
+ok 219 - (f) v2 --dry-run verifies everything and writes nothing
+  ---
+  duration_ms: 4969.779875
+  type: 'test'
+  ...
+# Subtest: v2 over SSH (old folder unreadable, macOS privacy): backs up the plist, records it, installs
+not ok 220 - v2 over SSH (old folder unreadable, macOS privacy): backs up the plist, records it, installs
+  ---
+  duration_ms: 1820.797084
+  type: 'test'
+  location: '/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:627:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    [es-mini] preflight: macOS 26.5.2 (arm64), installer 2026.11.12-v3
+    [ok] Homebrew: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-KdFABB/bin/brew
+    [ok] Node v22.22.0 at /opt/homebrew/Cellar/node@22/22.22.0/bin/node
+    [ok] ffmpeg: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-KdFABB/bin/ffmpeg
+    [ok] ffprobe: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-KdFABB/bin/ffprobe
+    [ok] OBS 32.1.0
+    [ok] OBS plugin source-record
+    [ok] OBS plugin distroav
+    [es-mini] FileVault: Off. Auto-restart after power loss: 1
+    [es-mini] Reminder: the agent runs only while this user is logged in. After a power cut someone (or auto-login) must log in. This is the property's login policy, not changed here.
+    [ok] free disk: 47 GiB
+    [es-mini] live install: /private/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-v2-KdFABB/home/Documents/es-mini-agent
+    [es-mini] live plist env keys (24): AWS_ROLE_ARN BUILDING_ID FFMPEG_BIN OBS_RECORD_DIR OBS_SOURCES OBS_WS_PASSWORD OBS_WS_URL PORT POWER_OUTLETS_SWITCHABLE POWER_STRIP_PASS POWER_STRIP_URL POWER_STRIP_USER PTZ_HTTP_PASS PTZ_HTTP_USER RECORD_CONTROL_KEY RECORD_POLL_URL RTSP_CAPTURE S3_ACCESS_KEY_ID S3_BUCKET S3_ENDPOINT S3_REGION S3_SECRET_ACCESS_KEY UPLOAD_CONFIRMED_WEBHOOK_URL WATCH_HW
+    [es-mini] running now: agent null
+    [error] cannot read the running agent's version, so this may be a DOWNGRADE. Wait for the agent to answer and run the same command again (Anna: --allow-unknown-from).
+    
+    STOPPED: nothing was changed by this step.
+    
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/annabui/code/_worktrees/es-unified/s09-mini/test/install-v2.test.js:631:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: v2 fresh Mini: plist from ES_MINI_CONFIG (mode 600, read literally), refuses a readable config
+ok 221 - v2 fresh Mini: plist from ES_MINI_CONFIG (mode 600, read literally), refuses a readable config
+  ---
+  duration_ms: 6588.915542
+  type: 'test'
+  ...
+# Subtest: v2 fresh Mini without BUILDING_ID / RECORD_CONTROL_KEY stops before writing
+ok 222 - v2 fresh Mini without BUILDING_ID / RECORD_CONTROL_KEY stops before writing
+  ---
+  duration_ms: 3206.618917
+  type: 'test'
+  ...
+# Subtest: v2 downloads the tar and sums from the release URL (file:// here) and verifies them
+ok 223 - v2 downloads the tar and sums from the release URL (file:// here) and verifies them
+  ---
+  duration_ms: 4729.756042
+  type: 'test'
+  ...
+# Subtest: v2 --local (bench) packages HEAD itself and never touches the network
+ok 224 - v2 --local (bench) packages HEAD itself and never touches the network
+  ---
+  duration_ms: 8015.875917
+  type: 'test'
+  ...
+# Subtest: v2 --obs-launcher installs the launcher from the new runtime into Application Support
+ok 225 - v2 --obs-launcher installs the launcher from the new runtime into Application Support
+  ---
+  duration_ms: 8745.576625
+  type: 'test'
+  ...
+# Subtest: v2 key rotation via ES_MINI_CONFIG: guards use the running key, readback uses the new one; neither is printed
+ok 226 - v2 key rotation via ES_MINI_CONFIG: guards use the running key, readback uses the new one; neither is printed
+  ---
+  duration_ms: 8174.105
+  type: 'test'
+  ...
+# Subtest: v2 same-version --set on a hand-installed runtime (no update-state.json) succeeds and records the commit
+ok 227 - v2 same-version --set on a hand-installed runtime (no update-state.json) succeeds and records the commit
+  ---
+  duration_ms: 8266.242792
+  type: 'test'
+  ...
+# Subtest: R46 fail-before: the pre-guard installer rolls a newer room (2026.11.09-1) back to 2026.11.05-1
+ok 228 - R46 fail-before: the pre-guard installer rolls a newer room (2026.11.09-1) back to 2026.11.05-1
+  ---
+  duration_ms: 7979.212625
+  type: 'test'
+  ...
+# Subtest: R46: DOWNGRADE REFUSED when the running agent is newer; nothing downloaded, backed up or reloaded
+ok 229 - R46: DOWNGRADE REFUSED when the running agent is newer; nothing downloaded, backed up or reloaded
+  ---
+  duration_ms: 1503.4415
+  type: 'test'
+  ...
+# Subtest: R46: refused too while recording, and with --dry-run (order check first, nothing touched)
+ok 230 - R46: refused too while recording, and with --dry-run (order check first, nothing touched)
+  ---
+  duration_ms: 2284.127417
+  type: 'test'
+  ...
+# Subtest: R46: same version from another commit is refused
+ok 231 - R46: same version from another commit is refused
+  ---
+  duration_ms: 1509.568916
+  type: 'test'
+  ...
+# Subtest: R46: a running lane build (2026.11.02-s3) cannot be ordered, so nothing is installed
+ok 232 - R46: a running lane build (2026.11.02-s3) cannot be ordered, so nothing is installed
+  ---
+  duration_ms: 1541.202583
+  type: 'test'
+  ...
+# Subtest: R46: unknown running version stops unless --allow-unknown-from
+ok 233 - R46: unknown running version stops unless --allow-unknown-from
+  ---
+  duration_ms: 8938.53975
+  type: 'test'
+  ...
+# Subtest: R46: a malformed package version is refused even on a fresh Mini
+ok 234 - R46: a malformed package version is refused even on a fresh Mini
+  ---
+  duration_ms: 674.899666
+  type: 'test'
+  ...
+# Subtest: R46: intentional rollback needs --allow-downgrade=<running> AND ES_MINI_ROLLBACK_AUTH; then it installs and says so
+ok 235 - R46: intentional rollback needs --allow-downgrade=<running> AND ES_MINI_ROLLBACK_AUTH; then it installs and says so
+  ---
+  duration_ms: 10470.624375
+  type: 'test'
+  ...
+# Subtest: R46: a forward install reports the upgrade in the plan and the report
+ok 236 - R46: a forward install reports the upgrade in the plan and the report
+  ---
+  duration_ms: 8219.694083
+  type: 'test'
+  ...
+# Subtest: fleet-release/1: install.sh and bootstrap.sh carry the same comparator, and it matches the shared vectors
+ok 237 - fleet-release/1: install.sh and bootstrap.sh carry the same comparator, and it matches the shared vectors
+  ---
+  duration_ms: 26.03175
+  type: 'test'
+  ...
+# Subtest: console timestamp installer prefixes every line once and is idempotent
+ok 238 - console timestamp installer prefixes every line once and is idempotent
+  ---
+  duration_ms: 3.401375
+  type: 'test'
+  ...
+# Subtest: teeWarnings writes warn/error to stdout (agent.log) as well as stderr
+ok 239 - teeWarnings writes warn/error to stdout (agent.log) as well as stderr
+  ---
+  duration_ms: 0.250375
+  type: 'test'
+  ...
+# [es-mini-agent] power: refused on mini (never software-switched)
+# [es-mini-agent] power: refused on router (never software-switched)
+# [es-mini-agent] power: refused on poe (never software-switched)
+# [es-mini-agent] power: refused on nas (never software-switched)
+# [es-mini-agent] power: refused on mac mini (never software-switched)
+# [es-mini-agent] power: refused on outlet3 (never software-switched)
+# [es-mini-agent] power: refused on 3 (never software-switched)
+# [es-mini-agent] power: refused on mini (never software-switched)
+# [es-mini-agent] power: refused off mini (never software-switched)
+# [es-mini-agent] power: refused off router (never software-switched)
+# [es-mini-agent] power: refused off poe (never software-switched)
+# [es-mini-agent] power: refused off nas (never software-switched)
+# [es-mini-agent] power: refused off mac mini (never software-switched)
+# [es-mini-agent] power: refused off outlet3 (never software-switched)
+# [es-mini-agent] power: refused off 3 (never software-switched)
+# [es-mini-agent] power: refused off mini (never software-switched)
+# [es-mini-agent] power: off lights(4) -> ok physical=off
+# [es-mini-agent] power: on lights(4) -> ok physical=on
+# [es-mini-agent] power: off lights(4) -> ok physical=off
+# [es-mini-agent] power: on lights(4) -> ok physical=on
+# [es-mini-agent] power: on lights(4) -> error
+# [es-mini-agent] power: POWER_OUTLETS_SWITCHABLE ignored mini (never software-switched or unknown)
+# Subtest: POWER_OUTLETS_SWITCHABLE defaults to lights and never admits router/poe/mini/nas or aliases
+ok 240 - POWER_OUTLETS_SWITCHABLE defaults to lights and never admits router/poe/mini/nas or aliases
+  ---
+  duration_ms: 2.556834
+  type: 'test'
+  ...
+# Subtest: never switches mini/router/poe/nas even when a config lists them as switchable
+ok 241 - never switches mini/router/poe/nas even when a config lists them as switchable
+  ---
+  duration_ms: 1.867
+  type: 'test'
+  ...
+# Subtest: the strip client refuses to write outlets 1-3 whatever asks it to
+ok 242 - the strip client refuses to write outlets 1-3 whatever asks it to
+  ---
+  duration_ms: 0.2625
+  type: 'test'
+  ...
+# Subtest: unset POWER_STRIP_URL answers power_unconfigured without any request
+ok 243 - unset POWER_STRIP_URL answers power_unconfigured without any request
+  ---
+  duration_ms: 0.455833
+  type: 'test'
+  ...
+# Subtest: refuses off while recording (uploads alone no longer hold the lights, Build 46); on is still allowed
+ok 244 - refuses off while recording (uploads alone no longer hold the lights, Build 46); on is still allowed
+  ---
+  duration_ms: 0.673833
+  type: 'test'
+  ...
+# Subtest: allowlist: only env-switchable, mapped outlets can be switched; on/off need an explicit list
+ok 245 - allowlist: only env-switchable, mapped outlets can be switched; on/off need an explicit list
+  ---
+  duration_ms: 0.190334
+  type: 'test'
+  ...
+# Subtest: on/off write the zero-based transient_state with X-CSRF and digest creds, then read back
+ok 246 - on/off write the zero-based transient_state with X-CSRF and digest creds, then read back
+  ---
+  duration_ms: 0.604209
+  type: 'test'
+  ...
+# Subtest: status is a GET health check that defaults to switchable outlets and can read (not write) denied ones
+ok 247 - status is a GET health check that defaults to switchable outlets and can read (not write) denied ones
+  ---
+  duration_ms: 0.483458
+  type: 'test'
+  ...
+# Subtest: strip failures surface as reasons, not exceptions
+ok 248 - strip failures surface as reasons, not exceptions
+  ---
+  duration_ms: 0.82675
+  type: 'test'
+  ...
+# Subtest: describePower reports config without secrets
+ok 249 - describePower reports config without secrets
+  ---
+  duration_ms: 0.62775
+  type: 'test'
+  ...
+# [es-mini-agent] power: off lights(4) -> ok physical=off
+# [es-mini-agent] power: refused off mini (never software-switched)
+# [es-mini-agent] power: on lights(4) -> auth_failed
+# Subtest: end to end against a fake Pro 10: digest auth, CSRF-gated PUT, outlet 4 = relay index 3
+ok 250 - end to end against a fake Pro 10: digest auth, CSRF-gated PUT, outlet 4 = relay index 3
+  ---
+  duration_ms: 34.687292
+  type: 'test'
+  ...
+# Subtest: camera follows the angle really enabled in the stream, on every preview result
+ok 251 - camera follows the angle really enabled in the stream, on every preview result
+  ---
+  duration_ms: 549.643458
+  type: 'test'
+  ...
+# Subtest: a refused camera switch keeps reporting the angle that is still in the stream
+ok 252 - a refused camera switch keeps reporting the angle that is still in the stream
+  ---
+  duration_ms: 408.614208
+  type: 'test'
+  ...
+# Subtest: a room with no OBS (demo mode) answers camera null
+ok 253 - a room with no OBS (demo mode) answers camera null
+  ---
+  duration_ms: 193.265417
+  type: 'test'
+  ...
+# Subtest: the heartbeat state carries preview_camera (1-3 or null), and nothing else invents a value
+ok 254 - the heartbeat state carries preview_camera (1-3 or null), and nothing else invents a value
+  ---
+  duration_ms: 0.507417
+  type: 'test'
+  ...
+# Subtest: the agent's real heartbeat reports the live angle
+ok 255 - the agent's real heartbeat reports the live angle
+  ---
+  duration_ms: 2702.6725
+  type: 'test'
+  ...
+# Subtest: flag off (no local): publishes straight to Cloudflare, never calls the relay, result unchanged
+ok 256 - flag off (no local): publishes straight to Cloudflare, never calls the relay, result unchanged
+  ---
+  duration_ms: 258.799417
+  type: 'test'
+  ...
+# Subtest: flag on, relay up: the relay forwards to Cloudflare, OBS publishes to the relay, stop clears the forward
+ok 257 - flag on, relay up: the relay forwards to Cloudflare, OBS publishes to the relay, stop clears the forward
+  ---
+  duration_ms: 247.530167
+  type: 'test'
+  ...
+# Subtest: flag on, relay unreachable: falls back to Cloudflare directly and says why
+ok 258 - flag on, relay unreachable: falls back to Cloudflare directly and says why
+  ---
+  duration_ms: 185.389458
+  type: 'test'
+  ...
+# Subtest: flag on, relay API refuses: falls back to Cloudflare directly
+ok 259 - flag on, relay API refuses: falls back to Cloudflare directly
+  ---
+  duration_ms: 243.621625
+  type: 'test'
+  ...
+# Subtest: flag on, the relay never accepts the publish: OBS is stopped, the forward cleared, Cloudflare used directly
+ok 260 - flag on, the relay never accepts the publish: OBS is stopped, the forward cleared, Cloudflare used directly
+  ---
+  duration_ms: 943.059208
+  type: 'test'
+  ...
+# Subtest: an invalid relay offer is ignored: Cloudflare directly, relay never called
+ok 261 - an invalid relay offer is ignored: Cloudflare directly, relay never called
+  ---
+  duration_ms: 181.721417
+  type: 'test'
+  ...
+# Subtest: flag on, OBS reaches the relay ~1 s after its output goes active: the room path is reported only once the relay has the stream (bench-1 11-09)
+ok 262 - flag on, OBS reaches the relay ~1 s after its output goes active: the room path is reported only once the relay has the stream (bench-1 11-09)
+  ---
+  duration_ms: 948.867583
+  type: 'test'
+  ...
+# Subtest: flag on, the relay never gets the stream in time: kiosk stays on cloud, OBS keeps publishing to the relay, a later keepalive offers the room path
+ok 263 - flag on, the relay never gets the stream in time: kiosk stays on cloud, OBS keeps publishing to the relay, a later keepalive offers the room path
+  ---
+  duration_ms: 1559.89975
+  type: 'test'
+  ...
+# Subtest: rapid preset taps never delay the viewers' preview commands, never touch OBS, and run in tap order
+ok 264 - rapid preset taps never delay the viewers' preview commands, never touch OBS, and run in tap order
+  ---
+  duration_ms: 5223.601084
+  type: 'test'
+  ...
+# Subtest: a look is refused during a take and never runs over a Start
+ok 265 - a look is refused during a take and never runs over a Start
+  ---
+  duration_ms: 1321.450959
+  type: 'test'
+  ...
+# Subtest: preview stop, viewer loss, stream failure and restarts during a take leave the take and Source Record untouched
+ok 266 - preview stop, viewer loss, stream failure and restarts during a take leave the take and Source Record untouched
+  ---
+  duration_ms: 4906.50675
+  type: 'test'
+  ...
+# Subtest: a failed OBS status read keeps the stream: no state cleared, no input deleted, no restart
+ok 267 - a failed OBS status read keeps the stream: no state cleared, no input deleted, no restart
+  ---
+  duration_ms: 220.127375
+  type: 'test'
+  ...
+# Subtest: a dropped output is re-published to the same input on the next keepalive (reuse): no JPEG fallback, no deleted input
+ok 268 - a dropped output is re-published to the same input on the next keepalive (reuse): no JPEG fallback, no deleted input
+  ---
+  duration_ms: 204.255083
+  type: 'test'
+  ...
+# Subtest: the watchdog re-publishes a dropped output without any keepalive or viewer action
+ok 269 - the watchdog re-publishes a dropped output without any keepalive or viewer action
+  ---
+  duration_ms: 352.499333
+  type: 'test'
+  ...
+# Subtest: the watchdog gives up after three failed restarts and the next keepalive starts from scratch
+ok 270 - the watchdog gives up after three failed restarts and the next keepalive starts from scratch
+  ---
+  duration_ms: 620.951583
+  type: 'test'
+  ...
+# Subtest: a status op reports the live angle
+ok 271 - a status op reports the live angle
+  ---
+  duration_ms: 351.821875
+  type: 'test'
+  ...
+# Subtest: every top-level key exists in MediaMTX v1.21.3
+ok 272 - every top-level key exists in MediaMTX v1.21.3
+  ---
+  duration_ms: 1.911666
+  type: 'test'
+  ...
+# Subtest: only WebRTC is served, over HTTPS, to the app origin; nothing else listens
+ok 273 - only WebRTC is served, over HTTPS, to the app origin; nothing else listens
+  ---
+  duration_ms: 0.123291
+  type: 'test'
+  ...
+# Subtest: reads and publishes are checked by the ES Worker; only the local API is excluded
+ok 274 - reads and publishes are checked by the ES Worker; only the local API is excluded
+  ---
+  duration_ms: 0.309333
+  type: 'test'
+  ...
+# Subtest: one room path, published only by a publisher; the forward is set at run time, never stored
+ok 275 - one room path, published only by a publisher; the forward is set at run time, never stored
+  ---
+  duration_ms: 0.230167
+  type: 'test'
+  ...
+# Subtest: the relay is not part of the self-updating agent package
+ok 276 - the relay is not part of the self-updating agent package
+  ---
+  duration_ms: 0.734042
+  type: 'test'
+  ...
+# Subtest: three viewers: the phone and then the web leaving never interrupt the kiosk, angle included
+ok 277 - three viewers: the phone and then the web leaving never interrupt the kiosk, angle included
+  ---
+  duration_ms: 366.292459
+  type: 'test'
+  ...
+# Subtest: an id-less stop (an older Worker) is the shared lease: it stops the stream for everyone, by design
+ok 278 - an id-less stop (an older Worker) is the shared lease: it stops the stream for everyone, by design
+  ---
+  duration_ms: 265.312292
+  type: 'test'
+  ...
+# Subtest: phone loses the network for 15 s: its lapsed lease cannot stop the stream while the kiosk lease is alive; it re-joins with no restart
+ok 279 - phone loses the network for 15 s: its lapsed lease cannot stop the stream while the kiosk lease is alive; it re-joins with no restart
+  ---
+  duration_ms: 3025.872333
+  type: 'test'
+  ...
+# Subtest: lease expiry: the stream stops only when the LAST lease lapses, and says why
+ok 280 - lease expiry: the stream stops only when the LAST lease lapses, and says why
+  ---
+  duration_ms: 2448.933
+  type: 'test'
+  ...
+# Subtest: a keepalive arriving as the lease lapses is not undone by the watchdog
+ok 281 - a keepalive arriving as the lease lapses is not undone by the watchdog
+  ---
+  duration_ms: 6372.503625
+  type: 'test'
+  ...
+# Subtest: a viewer leaving keeps the stream for the others; the last viewer leaving stops it
+ok 282 - a viewer leaving keeps the stream for the others; the last viewer leaving stops it
+  ---
+  duration_ms: 270.916416
+  type: 'test'
+  ...
+# Subtest: a stop with no viewer id (an older Worker) still stops the shared stream at once
+ok 283 - a stop with no viewer id (an older Worker) still stops the shared stream at once
+  ---
+  duration_ms: 254.12775
+  type: 'test'
+  ...
+# Subtest: a stop for a viewer that never started does not keep a stream nobody watches
+ok 284 - a stop for a viewer that never started does not keep a stream nobody watches
+  ---
+  duration_ms: 247.140959
+  type: 'test'
+  ...
+# [es-mini-agent] ptz: GET http://127.0.0.1:56402/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# [es-mini-agent] ptz: GET http://127.0.0.1:56402/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&2
+# [es-mini-agent] ptz: GET http://127.0.0.1:56402/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&3
+# [es-mini-agent] ptz: GET http://127.0.0.1:56402/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&4
+# [es-mini-agent] ptz: GET http://127.0.0.1:56402/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&5
+# [es-mini-agent] ptz: GET http://127.0.0.1:56408/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# [es-mini-agent] ptz: GET http://127.0.0.1:56410/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# Subtest: recall classifies ok, timeout, HTTP errors, auth, and network errors
+ok 285 - recall classifies ok, timeout, HTTP errors, auth, and network errors
+  ---
+  duration_ms: 69.097791
+  type: 'test'
+  ...
+# [es-mini-agent] ptz: GET http://127.0.0.1:56410/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# [es-mini-agent] ptz: GET http://127.0.0.1:56410/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# [es-mini-agent] ptz: GET http://127.0.0.1:56416/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&1
+# [es-mini-agent] ptz: GET http://127.0.0.1:56416/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&2
+# [es-mini-agent] ptz: GET http://127.0.0.1:56416/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&3
+# [es-mini-agent] ptz: GET http://127.0.0.1:56416/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&4
+# Subtest: recall distinguishes no configured login from a rejected configured login
+ok 286 - recall distinguishes no configured login from a rejected configured login
+  ---
+  duration_ms: 8.829125
+  type: 'test'
+  ...
+# [es-mini-agent] ptz: look mixed -> cam1 ok 18ms, cam2 http_500 17ms, cam3 auth_required 18ms, cam4 timeout 42ms
+# [es-mini-agent] ptz: look 2 -> cam1 ok 250ms, cam2 ok 400ms
+# [es-mini-agent] ptz: look 2 -> cam1 ok 0ms, cam2 ok 0ms
+# [es-mini-agent] ptz: look 2 -> cam1 ok 0ms, cam2 timeout 0ms
+# Subtest: executeLook recalls only mapped cameras in parallel and reports each result
+ok 287 - executeLook recalls only mapped cameras in parallel and reports each result
+  ---
+  duration_ms: 44.318791
+  type: 'test'
+  ...
+# Subtest: executeLook logs each camera outcome and elapsed milliseconds without changing its result
+ok 288 - executeLook logs each camera outcome and elapsed milliseconds without changing its result
+  ---
+  duration_ms: 0.240084
+  type: 'test'
+  ...
+# Subtest: executeLook returns honest busy, no-camera, and unknown-look reasons
+ok 289 - executeLook returns honest busy, no-camera, and unknown-look reasons
+  ---
+  duration_ms: 0.313792
+  type: 'test'
+  ...
+# Subtest: remote PTZ config normalization is all-or-nothing
+ok 290 - remote PTZ config normalization is all-or-nothing
+  ---
+  duration_ms: 0.486334
+  type: 'test'
+  ...
+# Subtest: A5 look settle: every recall ok -> settle_ms, settled_at (all recalls back + settle) and per-camera elapsed_ms
+ok 291 - A5 look settle: every recall ok -> settle_ms, settled_at (all recalls back + settle) and per-camera elapsed_ms
+  ---
+  duration_ms: 0.527083
+  type: 'test'
+  ...
+# Subtest: A5 look settle: LOOK_SETTLE_MS defaults to 4000 and is clamped to 0..15000
+ok 292 - A5 look settle: LOOK_SETTLE_MS defaults to 4000 and is clamped to 0..15000
+  ---
+  duration_ms: 0.277167
+  type: 'test'
+  ...
+# Subtest: A5 look settle: a camera error is ok:false with no settled_at or settle_ms
+ok 293 - A5 look settle: a camera error is ok:false with no settled_at or settle_ms
+  ---
+  duration_ms: 0.283125
+  type: 'test'
+  ...
+# [es-mini-agent] ptz: look 2 -> cam1 ok 20ms, cam2 ok 20ms
+# [es-mini-agent] ptz: look 3 -> cam1 ok 21ms, cam2 ok 21ms
+# [es-mini-agent] ptz: look empty -> 
+# Subtest: A5 look settle: back-to-back looks both return at once (no settle wait), the second settles later
+ok 294 - A5 look settle: back-to-back looks both return at once (no settle wait), the second settles later
+  ---
+  duration_ms: 41.926083
+  type: 'test'
+  ...
+# Subtest: A5 look settle: a look mapping no cameras still answers (settled_at from now)
+ok 295 - A5 look settle: a look mapping no cameras still answers (settled_at from now)
+  ---
+  duration_ms: 0.349333
+  type: 'test'
+  ...
+# Subtest: camera config: RTSP only when capture is "rtsp"; URL defaults to :554/1 and honours overrides
+ok 296 - camera config: RTSP only when capture is "rtsp"; URL defaults to :554/1 and honours overrides
+  ---
+  duration_ms: 2.286459
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 16-30-02 rtsp-part1.mp4 (video after 148 ms)
+# [es-mini-agent] [rtsp] cam1 saved 2026-09-29 08-13-05.mp4 bytes=263168 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+# Subtest: one uninterrupted take becomes <finalBase>.mp4, with no parts left behind
+ok 297 - one uninterrupted take becomes <finalBase>.mp4, with no parts left behind
+  ---
+  duration_ms: 525.776875
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 16-30-03 rtsp-part1.mp4 (video after 149 ms)
+# [es-mini-agent] [rtsp] cam2 video back after 0.1 s (segment 2, resume)
+# [es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=329728 segments=2 reconnects=0 lost=0.0 s resume_wait=0.1 s stalls=0
+# Subtest: pause ends a segment, resume starts the next, stop joins them into one file
+ok 298 - pause ends a segment, resume starts the next, stop joins them into one file
+  ---
+  duration_ms: 1040.071791
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: ffmpeg exited code=1: [in\#0 @ 0x1] Error opening input: Connection refused
+# Subtest: a camera that refuses the connection fails the start cleanly and is never retried
+ok 299 - a camera that refuses the connection fails the start cleanly and is never retried
+  ---
+  duration_ms: 405.418125
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 16-30-04 rtsp-part1.mp4 (video after 152 ms)
+# [es-mini-agent] [rtsp] WARN cam3 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+# [es-mini-agent] [rtsp] WARN cam3 reconnect \#1 -> segment 2
+# [es-mini-agent] [rtsp] WARN cam3 video back after 0.2 s (segment 2, reconnect)
+# [es-mini-agent] [rtsp] WARN cam3 saved take.mp4 bytes=395264 segments=2 reconnects=1 lost=0.2 s resume_wait=0.0 s stalls=0
+# Subtest: a dropped camera reconnects as a new segment and the take keeps both halves
+ok 300 - a dropped camera reconnects as a new segment and the take keeps both halves
+  ---
+  duration_ms: 1002.729167
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: connected (stream header written) but no video packets within 0.4 s
+# Subtest: a camera that writes only a header (stalled mux, no video) fails the start
+ok 301 - a camera that writes only a header (stalled mux, no video) fails the start
+  ---
+  duration_ms: 405.180042
+  type: 'test'
+  ...
+# Subtest: camera audio is left out unless the camera opts in, and is then copied, never encoded
+ok 302 - camera audio is left out unless the camera opts in, and is then copied, never encoded
+  ---
+  duration_ms: 0.315333
+  type: 'test'
+  ...
+# Subtest: newest-file lookup skips proxy temps and RTSP parts
+ok 303 - newest-file lookup skips proxy temps and RTSP parts
+  ---
+  duration_ms: 1.932125
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 16-30-05 rtsp-part1.mp4 (video after 150 ms)
+# Subtest: killAll ends live captures (the agent exit hook), so ffmpeg is never orphaned
+ok 304 - killAll ends live captures (the agent exit hook), so ffmpeg is never orphaned
+  ---
+  duration_ms: 804.013792
+  type: 'test'
+  ...
+# Subtest: boot cleanup kills a capture left by a dead agent under this record dir only
+ok 305 - boot cleanup kills a capture left by a dead agent under this record dir only
+  ---
+  duration_ms: 251.016292
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] WARN cam1 could not start rtsp://10.0.0.5:554/1: no video from the camera within 0.4 s (no stream header: never connected or no stream parameters)
+# Subtest: a camera that connects but sends nothing fails the start within the probe window, and ffmpeg is killed
+ok 306 - a camera that connects but sends nothing fails the start within the probe window, and ffmpeg is killed
+  ---
+  duration_ms: 409.085667
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 16-30-07 rtsp-part1.mp4 (video after 160 ms)
+# [es-mini-agent] [rtsp] WARN cam1 stop: rtsp_no_data
+# Subtest: start is up once video is muxed, before a fragment reaches the disk (a long GOP no longer falls back)
+ok 307 - start is up once video is muxed, before a fragment reaches the disk (a long GOP no longer falls back)
+  ---
+  duration_ms: 217.986417
+  type: 'test'
+  ...
+# Subtest: a start failure says whether the camera connected, and never logs a password
+ok 308 - a start failure says whether the camera connected, and never logs a password
+  ---
+  duration_ms: 408.144667
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam3 recording rtsp://10.0.0.7:554/1 -> 2026-11-12 16-30-07 rtsp-part1.mp4 (video after 150 ms)
+# Subtest: a reconnect reports the footage it lost, in the stop result and the log
+ok 309 - a reconnect reports the footage it lost, in the stop result and the log
+  ---
+  duration_ms: 1494.258625
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 16-30-09 rtsp-part1.mp4 (video after 147 ms)
+# [es-mini-agent] [rtsp] cam2 video back after 0.1 s (segment 2, resume)
+# [es-mini-agent] [rtsp] cam2 saved take.mp4 bytes=329728 segments=2 reconnects=0 lost=0.0 s resume_wait=0.1 s stalls=0
+# Subtest: a resume reports how long video took to come back, without counting the pause itself
+ok 310 - a resume reports how long video took to come back, without counting the pause itself
+  ---
+  duration_ms: 1412.107209
+  type: 'test'
+  ...
+# Subtest: a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN
+ok 311 - a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN
+  ---
+  duration_ms: 3525.896125
+  type: 'test'
+  ...
+# Subtest: a resume slower than the grace window is lost footage and WARNs
+ok 312 - a resume slower than the grace window is lost footage and WARNs
+  ---
+  duration_ms: 2212.514125
+  type: 'test'
+  ...
+# Subtest: a resume that drops before any video is an outage counted from the resume, and WARNs
+ok 313 - a resume that drops before any video is an outage counted from the resume, and WARNs
+  ---
+  duration_ms: 2816.56425
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 16-30-19 rtsp-part1.mp4 (video after 152 ms)
+# Subtest: ffmpeg running with no new video on disk is reported as a stall
+ok 314 - ffmpeg running with no new video on disk is reported as a stall
+  ---
+  duration_ms: 1819.015708
+  type: 'test'
+  ...
+# Subtest: fragments are cut every 0.5 s as well as at keyframes
+ok 315 - fragments are cut every 0.5 s as well as at keyframes
+  ---
+  duration_ms: 0.127041
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam2 recording rtsp://10.0.0.6:554/1 -> 2026-11-12 16-30-21 rtsp-part1.mp4 (video after 148 ms)
+# [es-mini-agent] [rtsp] WARN cam2 ffmpeg exited mid-take code=1 bytes=66560 stderr=[rtsp @ 0x1] Connection timed out; footage is lost until it reconnects
+# [es-mini-agent] [rtsp] WARN cam2 reconnect \#1 -> segment 2
+# [es-mini-agent] [rtsp] WARN cam2 video back after 0.2 s (segment 2, reconnect)
+# [es-mini-agent] [rtsp] WARN cam2 concat failed code=0 joined 66560 of 395264 bytes; keeping 2 parts
+# [es-mini-agent] [rtsp] WARN cam2 stop: rtsp_concat_failed
+# Subtest: a join that exits 0 but comes out short keeps every part instead of losing the later ones
+ok 316 - a join that exits 0 but comes out short keeps every part instead of losing the later ones
+  ---
+  duration_ms: 995.71225
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam1 recording rtsp://10.0.0.5:554/1 -> 2026-11-12 16-30-22 rtsp-part1.mp4 (video after 545 ms)
+# [es-mini-agent] [rtsp] cam1 saved take.mp4 bytes=525312 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+# Subtest: stop reports first_packet_at: when the file's t=0 arrived, from the progress lines (fake camera, 400 ms to first video)
+ok 317 - stop reports first_packet_at: when the file's t=0 arrived, from the progress lines (fake camera, 400 ms to first video)
+  ---
+  duration_ms: 1323.483291
+  type: 'test'
+  ...
+# [es-mini-agent] [rtsp] cam9 recording rtsp://10.0.0.9:554/1 -> 2026-11-12 16-30-23 rtsp-part1.mp4 (video after 601 ms)
+# [es-mini-agent] [rtsp] cam9 saved take.mp4 bytes=32768 segments=1 reconnects=0 lost=0.0 s resume_wait=0.0 s stalls=0
+# Subtest: the first-packet estimate takes the earliest of the first progress lines (a late line only adds)
+ok 318 - the first-packet estimate takes the earliest of the first progress lines (a late line only adds)
+  ---
+  duration_ms: 1004.465041
+  type: 'test'
+  ...
+# [self-update] swapped 23 module(s) to 2026.11.09-1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; restart pending
+# Subtest: self-update stages storage-upload, boots it, and leaves the old upload module untouched
+ok 319 - self-update stages storage-upload, boots it, and leaves the old upload module untouched
+  ---
+  duration_ms: 2067.716166
+  type: 'test'
+  ...
+# Subtest: contentTypeForKey identifies inline-playable audio and video uploads
+ok 320 - contentTypeForKey identifies inline-playable audio and video uploads
+  ---
+  duration_ms: 1.142
+  type: 'test'
+  ...
+# Subtest: a camera verdict comes from the file: missing, stub, no video, short, ok
+ok 321 - a camera verdict comes from the file: missing, stub, no video, short, ok
+  ---
+  duration_ms: 2.54425
+  type: 'test'
+  ...
+# Subtest: checkTake probes real files with ffprobe when it is installed
+ok 322 - checkTake probes real files with ffprobe when it is installed
+  ---
+  duration_ms: 449.773875
+  type: 'test'
+  ...
+# [upload-queue] empty file, nothing to upload key=recordings/bench-1/cam2/cam2-take.mkv bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-cam-P8Elhf/cam2-take.mkv
+# Subtest: a 0-byte camera file is never uploaded: it is reported as sizeBytes 0 and dropped
+ok 323 - a 0-byte camera file is never uploaded: it is reported as sizeBytes 0 and dropped
+  ---
+  duration_ms: 67.893333
+  type: 'test'
+  ...
+# [upload-queue] empty file, nothing to upload key=recordings/bench-1/master/master-take.mp4 bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-master-mRMie9/master-take.mp4
+# Subtest: a 0-byte master file is dropped without a webhook
+ok 324 - a 0-byte master file is dropped without a webhook
+  ---
+  duration_ms: 54.624958
+  type: 'test'
+  ...
+# [upload-queue] empty file, nothing to upload key=recordings/bench-1/master/master-take.mp4 bytes=0 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-empty-write-race-5Af3NQ/master-take.mp4
+# Subtest: an empty master waits for its queued state write before removing that state
+ok 325 - an empty master waits for its queued state write before removing that state
+  ---
+  duration_ms: 114.51875
+  type: 'test'
+  ...
+# [upload-queue] stale error upload state key=other.state.json error=HeadObject verification failed status=403
+# [upload-queue] dropping empty-file upload state key=sep7-cam1.state.json
+# Subtest: sweep drops upload states left behind by the old "requires sizeBytes" failure, keeps other errors
+ok 326 - sweep drops upload states left behind by the old "requires sizeBytes" failure, keeps other errors
+  ---
+  duration_ms: 2.880541
+  type: 'test'
+  ...
+# [upload-queue] empty file, nothing to upload key=recordings/bench-1/cam1/2026-09-29 08-03-48.mp4 bytes=1737 file=/var/folders/1w/dztnv0rd7dbbzs7wp6jxsjs40000gn/T/es-mini-stub-cam-6RcCdu/2026-09-29 08-03-48.mp4
+# Subtest: a 1,737-byte camera stub (Source Record zero-stream file) is reported as failed, not uploaded
+ok 327 - a 1,737-byte camera stub (Source Record zero-stream file) is reported as failed, not uploaded
+  ---
+  duration_ms: 22.849834
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/master/master-take.mp4 (0 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master-take.mp4
+# [upload-queue] audio split disabled key=recordings/bench-1/master/master-take.mp4
+# Subtest: a small master or audio file is still uploaded (the stub floor is cameras only)
+ok 328 - a small master or audio file is still uploaded (the stub floor is cameras only)
+  ---
+  duration_ms: 11.8095
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=2 pending=1 attempt=1 preempts=0
+# [upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/cam3/cam3.mp4 (1 parts)
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=1009 upload_ms=2 ready_ms=1013
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=1005 pending=3 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=none encoder=sw encode_ms=384 upload_ms=1 ready_ms=1390
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam3/cam3.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam3/cam3.mp4 wait_ms=1385 pending=3 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam3/cam3.mp4 audio=none encoder=sw encode_ms=384 upload_ms=1 ready_ms=1770
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam3/cam3.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam3/cam3.mp4
+# Subtest: proxies are encoded one at a time
+ok 329 - proxies are encoded one at a time
+  ---
+  duration_ms: 1824.907667
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=1 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy stopped for a take, will redo after it key=recordings/bench-1/cam1/cam1.mp4 lost_encode_ms=98 preempts=1
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/cam1.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=710 pending=1 attempt=1 preempts=1
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=none encoder=sw encode_ms=1583 upload_ms=1 ready_ms=2294
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+# Subtest: a take start stops a running proxy, which is redone after the take
+ok 330 - a take start stops a running proxy, which is redone after the take
+  ---
+  duration_ms: 2325.464541
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=1 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy stopped for a take, will redo after it key=recordings/bench-1/cam2/cam2.mp4 lost_encode_ms=505 preempts=1
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=1302 pending=1 attempt=1 preempts=1
+# [upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=none encoder=sw encode_ms=3082 upload_ms=1 ready_ms=4385
+# [upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+# Subtest: a take that starts without the hold still stops the proxy
+ok 331 - a take that starts without the hold still stops the proxy
+  ---
+  duration_ms: 4400.659
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=3 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy failed key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 attempt=1/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 1
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=640 pending=1 attempt=2 preempts=0
+# [upload-queue] watch copy failed key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 attempt=2/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 2
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=828 pending=1 attempt=3 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=79 upload_ms=1 ready_ms=908
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+# Subtest: a watch copy that fails twice is made on the third try; the original waits for it; nothing reports a failure
+ok 332 - a watch copy that fails twice is made on the third try; the original waits for it; nothing reports a failure
+  ---
+  duration_ms: 929.38375
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=0 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=1/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 1
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=140 pending=1 attempt=2 preempts=0
+# [upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=2/3 (will try again) error=ffmpeg exited with code 1: fake encode failure 2
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 wait_ms=327 pending=1 attempt=3 preempts=0
+# [upload-queue] watch copy failed key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4 attempt=3/3 (giving up) error=ffmpeg exited with code 1: fake encode failure 3
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/2026-10-22 12-01-40.mp4
+# Subtest: a watch copy that fails every try is reported once as failed (stream key, no bytes, rendition watch), then the original is released
+ok 333 - a watch copy that fails every try is reported once as failed (stream key, no bytes, rendition watch), then the original is released
+  ---
+  duration_ms: 443.448834
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=0 pending=1 attempt=1 preempts=0
+# [upload-queue] confirmed recordings/bench-1/cam2/cam2-take.mp4 (1 parts)
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=77 upload_ms=1 ready_ms=78
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2-take.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2-take.mp4 wait_ms=73 pending=2 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam2/cam2-take.mp4 audio=none encoder=sw encode_ms=76 upload_ms=1 ready_ms=150
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2-take.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam2/cam2-take.mp4
+# Subtest: the second camera Watch is uploaded before the first camera legacy proxy copy
+ok 334 - the second camera Watch is uploaded before the first camera legacy proxy copy
+  ---
+  duration_ms: 188.3085
+  type: 'test'
+  ...
+# [upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam1/cam1-take.mp4 attempts=0
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/cam1-take.mp4
+# Subtest: a legacy proxy copy still waiting at a restart is uploaded by the next sweep, then cleaned
+ok 335 - a legacy proxy copy still waiting at a restart is uploaded by the next sweep, then cleaned
+  ---
+  duration_ms: 24.073042
+  type: 'test'
+  ...
+# [upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam3/cam3-take.mp4 attempts=1
+# [upload-queue] legacy proxy upload failed key=proxies/bench-1/cam3/cam3-take.mp4 attempt=2/3 (will try again) error=bucket unreachable
+# [upload-queue] legacy proxy upload resumed after restart key=proxies/bench-1/cam3/cam3-take.mp4 attempts=2
+# [upload-queue] legacy proxy upload failed key=proxies/bench-1/cam3/cam3-take.mp4 attempt=3/3 (giving up) error=bucket unreachable
+# Subtest: a legacy proxy retry count survives a restart: the resumed upload keeps the limit
+ok 336 - a legacy proxy retry count survives a restart: the resumed upload keeps the limit
+  ---
+  duration_ms: 43.778166
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/cam2/cam2-take.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/cam3/cam3-take.mp4 (1 parts)
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 wait_ms=657 pending=3 attempt=1 preempts=0
+# [upload-queue] hardware watch encode failed, redoing in software key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4 failures=1 error=ffmpeg exited with code 1: fake hardware encoder unavailable
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/2026-10-22 12-01-40.mp4 audio=none encoder=sw encode_ms=163 upload_ms=82 ready_ms=902
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/2026-10-22 12-01-40.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam2/cam2-take.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2-take.mp4 wait_ms=1061 pending=3 attempt=1 preempts=0
+# [upload-queue] hardware watch encode failed, redoing in software key=recordings/bench-1/cam2/cam2-take.mp4 failures=2 (hardware off until restart) error=ffmpeg exited with code 1: fake hardware encoder unavailable
+# [upload-queue] watch copy confirmed stream/bench-1/cam2/cam2-take.mp4 audio=none encoder=sw encode_ms=163 upload_ms=83 ready_ms=1307
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2-take.mp4
+# [upload-queue] WARN watch copy without audio key=recordings/bench-1/cam3/cam3-take.mp4 reason=no_master
+# [upload-queue] watch encode start key=recordings/bench-1/cam3/cam3-take.mp4 wait_ms=1385 pending=3 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam3/cam3-take.mp4 audio=none encoder=sw encode_ms=78 upload_ms=86 ready_ms=1549
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam3/cam3-take.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/2026-10-22 12-01-40.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam2/cam2-take.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam3/cam3-take.mp4
+# Subtest: a failed hardware encode is redone in software at once; two in a row turn hardware off
+ok 337 - a failed hardware encode is redone in software at once; two in a row turn hardware off
+  ---
+  duration_ms: 1589.972208
+  type: 'test'
+  ...
+# Subtest: offset sign: offset_s = master t=0 minus camera t=0 (camera first = positive = delay the mix)
+ok 338 - offset sign: offset_s = master t=0 minus camera t=0 (camera first = positive = delay the mix)
+  ---
+  duration_ms: 1.325708
+  type: 'test'
+  ...
+# Subtest: the audio shift is whole samples: pad for a positive delay, trim for a negative one
+ok 339 - the audio shift is whole samples: pad for a positive delay, trim for a negative one
+  ---
+  duration_ms: 0.209125
+  type: 'test'
+  ...
+# Subtest: watch args: 1080p H.264 ~4 Mbps, 2 s keyframes, faststart, four mics mixed then delayed
+ok 340 - watch args: 1080p H.264 ~4 Mbps, 2 s keyframes, faststart, four mics mixed then delayed
+  ---
+  duration_ms: 1.617459
+  type: 'test'
+  ...
+# Subtest: sync on synthetic media, offset +1.08 s (Take 1): flash frame and beep within one frame; originals untouched
+ok 341 - sync on synthetic media, offset +1.08 s (Take 1): flash frame and beep within one frame; originals untouched
+  ---
+  duration_ms: 8205.802333
+  type: 'test'
+  ...
+# Subtest: sync on synthetic media, offset -0.50 s (camera after master): flash frame and beep within one frame; originals untouched
+ok 342 - sync on synthetic media, offset -0.50 s (camera after master): flash frame and beep within one frame; originals untouched
+  ---
+  duration_ms: 9911.03525
+  type: 'test'
+  ...
+# Subtest: sync on synthetic media, offset +0.80 s, camera first pts 0.5 s: flash frame and beep within one frame; originals untouched
+ok 343 - sync on synthetic media, offset +0.80 s, camera first pts 0.5 s: flash frame and beep within one frame; originals untouched
+  ---
+  duration_ms: 9159.374042
+  type: 'test'
+  ...
+# Subtest: sync on synthetic media, offset +3.25 s: flash frame and beep within one frame; originals untouched
+ok 344 - sync on synthetic media, offset +3.25 s: flash frame and beep within one frame; originals untouched
+  ---
+  duration_ms: 9110.229417
+  type: 'test'
+  ...
+# [upload-queue] confirmed recordings/bench-1/cam1/cam1.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/master/master.mp4 (1 parts)
+# [upload-queue] proxy skipped for master key=recordings/bench-1/master/master.mp4
+# [upload-queue] watch encode start key=recordings/bench-1/cam1/cam1.mp4 wait_ms=131 pending=1 attempt=1 preempts=0
+# [upload-queue] keeping local original until the take's watch copies are made key=recordings/bench-1/master/master.mp4
+# [upload-queue] watch copy confirmed stream/bench-1/cam1/cam1.mp4 audio=mix delay=1.080s encoder=hw encode_ms=1856 upload_ms=69 ready_ms=2056
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam1/cam1.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam1/cam1.mp4
+# [upload-queue] confirmed recordings/bench-1/cam2/cam2.mp4 (1 parts)
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic1.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic1.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic2.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic2.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic3.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic3.m4a
+# [upload-queue] confirmed recordings/bench-1/audio/master-mic4.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/master-mic4.m4a
+# [upload-queue] confirmed audio/bench-1/master-mix.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=audio/bench-1/master-mix.m4a
+# [upload-queue] watch encode start key=recordings/bench-1/cam2/cam2.mp4 wait_ms=130 pending=1 attempt=1 preempts=0
+# [upload-queue] watch copy confirmed stream/bench-1/cam2/cam2.mp4 audio=mix delay=1.080s encoder=hw encode_ms=1791 upload_ms=73 ready_ms=1994
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/master/master.mp4
+# [upload-queue] removed local original after verified upload key=recordings/bench-1/cam2/cam2.mp4
+# [upload-queue] proxy confirmed proxies/bench-1/cam2/cam2.mp4
+# Subtest: upload queue: a camera upload makes its watch copy (stream/ with webhook, proxies/ without), the mix uploads, originals stay byte-identical, the master waits for every angle
+ok 345 - upload queue: a camera upload makes its watch copy (stream/ with webhook, proxies/ without), the mix uploads, originals stay byte-identical, the master waits for every angle
+  ---
+  duration_ms: 6405.365167
+  type: 'test'
+  ...
+# Subtest: hardware watch args: GPU decode on the camera only, scale_vt, VideoToolbox H.264, forced 2 s keyframes; software args unchanged
+ok 346 - hardware watch args: GPU decode on the camera only, scale_vt, VideoToolbox H.264, forced 2 s keyframes; software args unchanged
+  ---
+  duration_ms: 4.1265
+  type: 'test'
+  ...
+# Subtest: hardware fit: one unrotated H.264 stream yes; rotated, another codec or two video streams no
+ok 347 - hardware fit: one unrotated H.264 stream yes; rotated, another codec or two video streams no
+  ---
+  duration_ms: 505.054375
+  type: 'test'
+  ...
+# Subtest: hardware path keeps sync, offset +1.08 s: flash and beep within one frame, 2 s keyframes, originals untouched
+ok 348 - hardware path keeps sync, offset +1.08 s: flash and beep within one frame, 2 s keyframes, originals untouched
+  ---
+  duration_ms: 4263.23175
+  type: 'test'
+  ...
+# Subtest: hardware path keeps sync, offset -0.50 s: flash and beep within one frame, 2 s keyframes, originals untouched
+ok 349 - hardware path keeps sync, offset -0.50 s: flash and beep within one frame, 2 s keyframes, originals untouched
+  ---
+  duration_ms: 4223.964375
+  type: 'test'
+  ...
+# Subtest: hardware path keeps sync, offset +0.80 s, camera first pts 0.5 s: flash and beep within one frame, 2 s keyframes, originals untouched
+ok 350 - hardware path keeps sync, offset +0.80 s, camera first pts 0.5 s: flash and beep within one frame, 2 s keyframes, originals untouched
+  ---
+  duration_ms: 4252.378625
+  type: 'test'
+  ...
+# Subtest: hardware path keeps sync, offset +3.25 s: flash and beep within one frame, 2 s keyframes, originals untouched
+ok 351 - hardware path keeps sync, offset +3.25 s: flash and beep within one frame, 2 s keyframes, originals untouched
+  ---
+  duration_ms: 4219.540584
+  type: 'test'
+  ...
+# Subtest: watch gate: on by default for the Watch copy only; the take mix stays the plain sum; WATCH_AUDIO_GATE=0 and gate:false restore it
+ok 352 - watch gate: on by default for the Watch copy only; the take mix stays the plain sum; WATCH_AUDIO_GATE=0 and gate:false restore it
+  ---
+  duration_ms: 0.420958
+  type: 'test'
+  ...
+# Subtest: watch gate on synthetic 4-mic audio: room-tone hiss falls well below the plain sum, every mic's speech survives, masters and the take mix are untouched
+ok 353 - watch gate on synthetic 4-mic audio: room-tone hiss falls well below the plain sum, every mic's speech survives, masters and the take mix are untouched
+  ---
+  duration_ms: 14684.435375
+  type: 'test'
+  ...
+# Subtest: watch gate: quiet talkers (-37 dBFS RMS) and speech bleeding between open mics keep their level; the gate does not eat soft speech
+ok 354 - watch gate: quiet talkers (-37 dBFS RMS) and speech bleeding between open mics keep their level; the gate does not eat soft speech
+  ---
+  duration_ms: 28220.008666
+  type: 'test'
+  ...
+# [upload] upload_confirmed: {"event":"upload_confirmed","key":"recordings/bench-1/audio/take-mic1.m4a","sizeBytes":4096,"confirmedAt":"2026-11-12T09:32:23.556Z","kind":"audio","building_id":"bench-1","source":"mic1","session_ref":"sess-a8"}
+# [webhook-outbox] WARN upload_confirmed for recordings/bench-1/audio/take-mic1.m4a (4096 bytes) not delivered (status=502), will retry in 60 s; 1 undelivered
+# [upload-queue] confirmed recordings/bench-1/audio/take-mic1.m4a (1 parts)
+# [upload-queue] proxy skipped for audio key=recordings/bench-1/audio/take-mic1.m4a
+# [webhook-outbox] upload_confirmed for recordings/bench-1/audio/take-mic1.m4a (4096 bytes) delivered on try 2; 0 undelivered
+# [upload-queue] camera wrote no file this take, reporting as failed key=recordings/bench-1/cam2/take.mp4
+# Subtest: A8 retry: upload_confirmed answered 502 is retried after 1 min and delivered exactly once; the outbox empties
+ok 355 - A8 retry: upload_confirmed answered 502 is retried after 1 min and delivered exactly once; the outbox empties
+  ---
+  duration_ms: 94.039875
+  type: 'test'
+  ...
+# [webhook-outbox] WARN upload_confirmed for recordings/bench-1/cam2/take.mp4 (0 bytes) not delivered (status=503), will retry in 60 s; 1 undelivered
+# [upload-queue] failed-camera webhook not delivered, kept for retry key=recordings/bench-1/cam2/take.mp4
+# [webhook-outbox] loaded 1 undelivered upload webhook(s)
+# [webhook-outbox] upload_confirmed for recordings/bench-1/cam2/take.mp4 (0 bytes) delivered on try 2; 0 undelivered
+# Subtest: A8 retry: a failed-camera post lands in the outbox and is delivered by a restarted agent
+ok 356 - A8 retry: a failed-camera post lands in the outbox and is delivered by a restarted agent
+  ---
+  duration_ms: 11.027791
+  type: 'test'
+  ...
+# Subtest: A8 backoff: 1, 5, 15, 60 minutes, then hourly
+ok 357 - A8 backoff: 1, 5, 15, 60 minutes, then hourly
+  ---
+  duration_ms: 0.255916
+  type: 'test'
+  ...
+# Subtest: A8 give-up: retries follow the schedule until 48 h, then one WARN, and the entry stays counted as gave_up
+ok 358 - A8 give-up: retries follow the schedule until 48 h, then one WARN, and the entry stays counted as gave_up
+  ---
+  duration_ms: 32.924584
+  type: 'test'
+  ...
+# Subtest: A8 dedupe: the same upload_confirmed (event + key + sizeBytes) enqueued twice is one entry, sent as first queued
+ok 359 - A8 dedupe: the same upload_confirmed (event + key + sizeBytes) enqueued twice is one entry, sent as first queued
+  ---
+  duration_ms: 2.079667
+  type: 'test'
+  ...
+# Subtest: A8 no secrets: a failing then retried upload_confirmed never logs the webhook URL, host or key=
+ok 360 - A8 no secrets: a failing then retried upload_confirmed never logs the webhook URL, host or key=
+  ---
+  duration_ms: 20.362583
+  type: 'test'
+  ...
+# Subtest: A8 heartbeat: webhook_pending is omitted when nothing is pending and { count, oldest_age_s } otherwise
+ok 361 - A8 heartbeat: webhook_pending is omitted when nothing is pending and { count, oldest_age_s } otherwise
+  ---
+  duration_ms: 1.261875
+  type: 'test'
+  ...
+1..361
+# tests 361
+# suites 0
+# pass 356
+# fail 4
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 709082.9725

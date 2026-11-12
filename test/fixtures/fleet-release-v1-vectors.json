@@ -1,0 +1,30 @@
+{
+  "contract": "fleet-release/1",
+  "note": "compare(a,b): -1 a older, 0 equal, 1 a newer, null = not comparable. Same file in es-mini-agent, es-crm and es-honeybook tests.",
+  "valid": ["2026.11.09-1", "2026.11.05-1", "2026.07.30-5", "2026.02.28-1", "2028.02.29-1", "2026.12.31-9999", "2026.11.09-10"],
+  "invalid": [null, "", "unknown", "2026.11.02-s3", "2026.11.02-s5-1", "2026.11.9-1", "2026.11.09", "2026.11.09-0", "2026.11.09-01", "2026.13.01-1", "2026.02.29-1", "2026.04.31-1", "2026.00.10-1", "2019.12.31-1", "2100.01.01-1", "v2026.11.09-1", " 2026.11.09-1", "2026.11.09-1 ", "2026.11.09-12345", "2026-11-09-1"],
+  "compare": [
+    ["2026.11.09-1", "2026.11.05-1", 1],
+    ["2026.11.05-1", "2026.11.09-1", -1],
+    ["2026.11.09-1", "2026.11.09-1", 0],
+    ["2026.11.09-10", "2026.11.09-9", 1],
+    ["2026.11.09-9", "2026.11.09-10", -1],
+    ["2026.10.27-2", "2026.10.27-1", 1],
+    ["2027.01.01-1", "2026.12.31-9999", 1],
+    ["2026.11.02-1", "2026.11.02-s3", null],
+    ["2026.11.02-s3", "2026.11.02-s5-1", null],
+    ["2026.11.09-1", null, null],
+    [null, "2026.11.05-1", null],
+    ["unknown", "2026.11.05-1", null]
+  ],
+  "room_state": [
+    {"name": "bench-1 2026-11-12: runtime newer than stale pin and latest", "current": "2026.11.09-1", "current_commit": "d63bf49cec644b4304c9a7db903cb45915d50722", "pin": "2026.11.05-1", "latest": "2026.11.05-1", "latest_commit": "20230f20fdd3345451e947e907b26455daed787b", "vs_expected": "ahead", "vs_latest": "ahead", "update_available": false, "drift_alert": false, "registry_stale": true},
+    {"name": "equal", "current": "2026.11.05-1", "current_commit": "20230f20fdd3345451e947e907b26455daed787b", "pin": null, "latest": "2026.11.05-1", "latest_commit": "20230f20fdd3345451e947e907b26455daed787b", "vs_expected": "equal", "vs_latest": "equal", "update_available": false, "drift_alert": false, "registry_stale": false},
+    {"name": "older than latest, no pin", "current": "2026.10.20-1", "current_commit": null, "pin": null, "latest": "2026.11.05-1", "latest_commit": "20230f20fdd3345451e947e907b26455daed787b", "vs_expected": "behind", "vs_latest": "behind", "update_available": true, "drift_alert": true, "registry_stale": false},
+    {"name": "pinned older on purpose, latest newer", "current": "2026.11.05-1", "current_commit": null, "pin": "2026.11.05-1", "latest": "2026.11.09-1", "latest_commit": "d63bf49cec644b4304c9a7db903cb45915d50722", "vs_expected": "equal", "vs_latest": "behind", "update_available": true, "drift_alert": false, "registry_stale": false},
+    {"name": "same version, different commit", "current": "2026.11.05-1", "current_commit": "0927b69efb7add0f670b81119b92462c6780bf92", "pin": null, "latest": "2026.11.05-1", "latest_commit": "20230f20fdd3345451e947e907b26455daed787b", "vs_expected": "commit_mismatch", "vs_latest": "commit_mismatch", "update_available": false, "drift_alert": false, "registry_stale": false},
+    {"name": "lane build", "current": "2026.11.02-s3", "current_commit": null, "pin": null, "latest": "2026.11.05-1", "latest_commit": null, "vs_expected": "incomparable", "vs_latest": "incomparable", "update_available": false, "drift_alert": false, "registry_stale": false},
+    {"name": "unknown runtime", "current": null, "current_commit": null, "pin": null, "latest": "2026.11.05-1", "latest_commit": null, "vs_expected": "unknown", "vs_latest": "unknown", "update_available": false, "drift_alert": false, "registry_stale": false},
+    {"name": "no release on record", "current": "2026.11.09-1", "current_commit": null, "pin": null, "latest": null, "latest_commit": null, "vs_expected": "no_target", "vs_latest": "no_target", "update_available": false, "drift_alert": false, "registry_stale": false}
+  ]
+}

@@ -39,10 +39,22 @@
 #   --yes             do not ask before the swap
 #   --advise-only     continue even if Homebrew, OBS, its plugins or disk space are missing
 #   --agent-down-ok   continue when a plist exists but the agent does not answer (Anna only)
+#   --allow-downgrade=<running version>
+#                     INTENTIONAL ROLLBACK ONLY (fleet-release/1): install an OLDER release over
+#                     exactly this running version. Also needs ES_MINI_ROLLBACK_AUTH=<approval
+#                     reference>. Without both, an older package is refused. Prefer --rollback.
+#   --allow-unknown-from  the running version cannot be read (agent down, folder unreadable):
+#                     continue anyway (Anna only; the order check cannot run)
 #   --local           bench only: package this checkout's HEAD and install it (no network)
 #
-# There is no download from GitHub main, ever. The `update` op (which pulls main) is a
-# separate path and must never be queued.
+# Version order (fleet-release/1): a package OLDER than the running agent is refused
+# ("DOWNGRADE REFUSED"), as are a same-version package from another commit and any version
+# that is not YYYY.MM.DD-N. A stale registry or an old one-line link can never roll a newer
+# room back. An intentional rollback is --rollback (restore a backup) or --allow-downgrade.
+#
+# There is no download from GitHub main, ever. The `update` op is a separate path: since
+# fleet-release/1 it installs only an explicit pinned target and also refuses downgrades.
+# It is still never queued without its own approval.
 #
 # bash 3.2 safe (macOS /bin/bash): no associative arrays, no mapfile, no ${var,,},
 # and no "${empty[@]}" under set -u.
@@ -50,7 +62,7 @@
 set -euo pipefail
 umask 077
 
-INSTALLER_VERSION="2026.11.06-v2"
+INSTALLER_VERSION="2026.11.12-v3"
 
 # ---------- output ----------
 if [ -t 1 ]; then
@@ -67,11 +79,11 @@ WARNINGS=""
 CR="$(printf '\r')"; NL='
 '
 
-usage() { sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -euo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 # ---------- arguments ----------
 DRY_RUN=0; ROLLBACK=0; ROLLBACK_DIR=""; INSTALL_OBS_LAUNCHER=0; YES=0; LOCAL=0
-ADVISE_ONLY=0; AGENT_DOWN_OK=0
+ADVISE_ONLY=0; AGENT_DOWN_OK=0; ALLOW_DOWNGRADE_FROM=""; ALLOW_UNKNOWN_FROM=0
 SET_LINES=""          # newline-separated KEY=VALUE (no arrays: bash 3.2 + set -u)
 add_set() {
   case "$1" in
@@ -96,6 +108,8 @@ while [ $# -gt 0 ]; do
     --local) LOCAL=1 ;;
     --advise-only) ADVISE_ONLY=1 ;;
     --agent-down-ok) AGENT_DOWN_OK=1 ;;
+    --allow-downgrade=*) ALLOW_DOWNGRADE_FROM="${1#--allow-downgrade=}" ;;
+    --allow-unknown-from) ALLOW_UNKNOWN_FROM=1 ;;
     --set) [ $# -gt 1 ] || die "--set needs KEY=VALUE"; add_set "$2"; shift ;;
     --set=*) add_set "${1#--set=}" ;;
     -h|--help) usage; exit 0 ;;
@@ -158,6 +172,30 @@ JS_NAMES='const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))
 # env_get <file.json> <KEY> -> value (for PORT / RECORD_CONTROL_KEY into shell variables only)
 JS_ENVGET='const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=(p.EnvironmentVariables||{})[process.argv[2]];process.stdout.write(typeof v==="string"?v:"")'
 JS_TOPGET='const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=p[process.argv[2]];process.stdout.write(typeof v==="string"?v:"")'
+
+# >>> fleet-release/1 version order (same block in bootstrap.sh; tests check they match) >>>
+# A release version is YYYY.MM.DD-N (real date, N = 1-4 digits, no leading zero). Order is
+# (date, N) numerically, never string order. Anything else is not comparable.
+es_ver_key() {   # es_ver_key <version> -> 16-digit sortable key on stdout, or return 1
+  local v="${1:-}" y m d n dim
+  [[ "$v" =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})-([1-9][0-9]{0,3})$ ]] || return 1
+  y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]})); n=$((10#${BASH_REMATCH[4]}))
+  [ "$y" -ge 2020 ] && [ "$y" -le 2099 ] && [ "$m" -ge 1 ] && [ "$m" -le 12 ] && [ "$d" -ge 1 ] || return 1
+  case "$m" in
+    4|6|9|11) dim=30 ;;
+    2) dim=28; if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then dim=29; fi ;;
+    *) dim=31 ;;
+  esac
+  [ "$d" -le "$dim" ] || return 1
+  printf '%04d%02d%02d%04d' "$y" "$m" "$d" "$n"
+}
+es_ver_cmp() {   # es_ver_cmp <a> <b> -> -1 | 0 | 1 on stdout, or return 1 (not comparable)
+  local a b
+  a="$(es_ver_key "${1:-}")" || return 1
+  b="$(es_ver_key "${2:-}")" || return 1
+  if [ "$a" = "$b" ]; then echo 0; elif [[ "$a" < "$b" ]]; then echo -1; else echo 1; fi
+}
+# <<< fleet-release/1 version order <<<
 
 NODE_BIN=""
 json_get()  { "$NODE_BIN" -e "$JS_GET" "$1"; }
@@ -258,7 +296,7 @@ agent_post() {
 
 # guard_busy <when>: returns only if it is safe to change runtimes.
 guard_busy() {
-  local when="$1" h st v q a pp
+  local when="$1" h st v q a pp outbox_dir live_dir
   if ! h="$(agent_health)"; then
     if [ ! -f "$PL" ]; then info "busy guard ($when): no agent installed and nothing on :$PORT (fresh Mini)"; return 0; fi
     if [ "$AGENT_DOWN_OK" = 1 ]; then warn "busy guard ($when): agent not answering on :$PORT; continuing (--agent-down-ok)"; return 0; fi
@@ -274,11 +312,27 @@ guard_busy() {
   q="$(printf '%s' "$st" | json_get uploads.queued)"
   a="$(printf '%s' "$st" | json_get uploads.active)"
   pp="$(printf '%s' "$st" | json_get uploads.proxies_pending)"
-  if [ "$q" != "__missing__" ]; then
-    [ "$q" = "0" ] || die "busy guard ($when): $q upload(s) still queued. Wait until they finish, then run this again."
-    [ "$a" = "null" ] || [ "$a" = "__missing__" ] || die "busy guard ($when): an upload is in progress. Wait until it finishes, then run this again."
-    [ "$pp" = "0" ] || [ "$pp" = "__missing__" ] || die "busy guard ($when): $pp watch copies still being made. Wait, then run this again."
-  fi
+  [ "$q" != "__missing__" ] && [ "$a" != "__missing__" ] && [ "$pp" != "__missing__" ] \
+    || die "busy guard ($when): upload state is not reported. Wait for a healthy agent or ask Anna."
+  [ "$q" = "0" ] || die "busy guard ($when): $q upload(s) still queued. Wait until they finish, then run this again."
+  [ "$a" = "null" ] || die "busy guard ($when): an upload is in progress. Wait until it finishes, then run this again."
+  [ "$pp" = "0" ] || die "busy guard ($when): $pp watch copies still being made. Wait, then run this again."
+  # A completed upload can still have an undelivered upload_confirmed webhook.
+  # The old runtime's outbox lives beside its upload state, including when a
+  # custom UPLOAD_STATE_DIR is set in the live plist. Never read or print its body.
+  live_dir="$("$PB" -c 'Print :WorkingDirectory' "$PL" 2>/dev/null || true)"
+  [ -n "$live_dir" ] || die "busy guard ($when): the live plist has no WorkingDirectory; upload outbox cannot be checked. Ask Anna."
+  outbox_dir="$("$PB" -c 'Print :EnvironmentVariables:UPLOAD_STATE_DIR' "$PL" 2>/dev/null || true)"
+  [ -n "$outbox_dir" ] || outbox_dir="$live_dir/.r2-uploads"
+  case "$outbox_dir" in /*) ;; *) outbox_dir="$live_dir/$outbox_dir" ;; esac
+  "$NODE_BIN" - "$outbox_dir/webhook-outbox.json" <<'NODE' || die "busy guard ($when): upload webhook outbox is pending or unreadable. Wait for confirmation or ask Anna."
+const fs = require('fs');
+let data;
+try { data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); }
+catch (e) { process.exit(e && e.code === 'ENOENT' ? 0 : 1); }
+const entries = Array.isArray(data) ? data : data && Array.isArray(data.entries) ? data.entries : null;
+process.exit(entries && entries.length === 0 ? 0 : 1);
+NODE
   ok "busy guard ($when): not recording, not paused, upload queue empty"
 }
 
@@ -534,6 +588,47 @@ if [ "$FRESH" = 0 ] && H0="$(agent_health)"; then
     info "running now: agent $FROM_VERSION"
   fi
 fi
+
+# ---------- version order guard (fleet-release/1) ----------
+# Runs before the busy guard and before anything is downloaded, so a stale link or registry
+# can never even start rolling a newer room back.
+case "$FROM_VERSION" in __missing__|__badjson__|null) FROM_VERSION="" ;; esac
+case "$FROM_COMMIT" in __missing__|__badjson__|null) FROM_COMMIT="" ;; esac
+FROM_SOURCE="diag"
+if [ "$FRESH" = 0 ] && [ -z "$FROM_VERSION" ] && [ -n "$LIVE" ] && [ -r "$LIVE/server.js" ]; then
+  # Agent down (--agent-down-ok) or diag unavailable: read the live code's own line.
+  FROM_VERSION="$(sed -n "s/^const AGENT_VERSION = '\([^']*\)';.*/\1/p" "$LIVE/server.js" 2>/dev/null | head -1 || true)"
+  FROM_SOURCE="live server.js"
+fi
+ORDER_NOTE="fresh install"
+es_ver_key "$V" >/dev/null || die "package version $V is not a release version (YYYY.MM.DD-N), so it cannot be ordered against other releases. Not continuing."
+if [ "$FRESH" = 0 ]; then
+  if [ -z "$FROM_VERSION" ]; then
+    [ "$ALLOW_UNKNOWN_FROM" = 1 ] || die "cannot read the running agent's version, so this may be a DOWNGRADE. Wait for the agent to answer and run the same command again (Anna: --allow-unknown-from)."
+    warn "running version unknown: continuing without the order check (--allow-unknown-from)"
+    ORDER_NOTE="running version unknown (--allow-unknown-from)"
+  else
+    ORD="$(es_ver_cmp "$V" "$FROM_VERSION")" || die "cannot compare package $V with the running agent $FROM_VERSION ($FROM_SOURCE; not YYYY.MM.DD-N). Not continuing; tell Anna."
+    case "$ORD" in
+      1) ORDER_NOTE="upgrade $FROM_VERSION -> $V"; ok "version order: $ORDER_NOTE" ;;
+      0)
+        if [ -n "$FROM_COMMIT" ] && [[ "$FROM_COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then
+          case "$FROM_COMMIT" in "$C"*) ;; *) case "$C" in "$FROM_COMMIT"*) ;; *)
+            die "same version $V but a different commit (running $(printf '%s' "$FROM_COMMIT" | cut -c1-7), package $C7). Not continuing; tell Anna." ;; esac ;; esac
+        fi
+        ORDER_NOTE="same version $V" ;;
+      -1)
+        if [ -n "$ALLOW_DOWNGRADE_FROM" ] && [ "$ALLOW_DOWNGRADE_FROM" = "$FROM_VERSION" ] && [ -n "${ES_MINI_ROLLBACK_AUTH:-}" ]; then
+          ORDER_NOTE="INTENTIONAL DOWNGRADE $FROM_VERSION -> $V (authorised: $(printf '%s' "$ES_MINI_ROLLBACK_AUTH" | tr -cd 'A-Za-z0-9 ._:/#-' | cut -c1-80))"
+          warn "$ORDER_NOTE"
+        else
+          die "DOWNGRADE REFUSED: this Mini runs agent $FROM_VERSION, which is NEWER than package $V. Nothing was changed. If someone sent you this line, tell Anna (the link or the registry is out of date)."
+        fi ;;
+    esac
+  fi
+fi
+[ -z "$ALLOW_DOWNGRADE_FROM" ] || case "$ORDER_NOTE" in INTENTIONAL*) ;; *) warn "--allow-downgrade=$ALLOW_DOWNGRADE_FROM given but not used ($ORDER_NOTE)" ;; esac
+
 if [ "$LIVE" = "$NEW" ] && [ "$FROM_VERSION" = "$V" ] && [ -z "$SET_LINES" ] && [ "$INSTALL_OBS_LAUNCHER" = 0 ]; then
   info "agent $V from $NEW is already running: reading back, changing nothing"
   if readback "$V" "$NEW" "" 0 0 0 ""; then
@@ -604,7 +699,13 @@ for m in $MODULES; do
   [ -f "$STAGE/$m" ] || die "module $m listed in modules.txt is missing"
   "$NODE_BIN" --check "$STAGE/$m" 2>"$WORK/check.err" || { cat "$WORK/check.err" >&2; die "node --check failed for $m"; }
 done
-ok "node --check passed for $(printf '%s' "$MODULES" | wc -w | tr -d ' ') modules"
+for m in $MODULES; do
+  for dep in $(grep -o "require(['\"]\./[A-Za-z0-9._-]*['\"])" "$STAGE/$m" | sed -E "s/require\(['\"]\.\/([A-Za-z0-9._-]*)['\"]\)/\1/" | sort -u || true); do
+    dep="${dep%.js}.js"
+    case " $MODULES " in *" $dep "*) ;; *) die "module $m requires ./$dep, which modules.txt in the package does not list (incomplete package; tell Anna)" ;; esac
+  done
+done
+ok "node --check passed for $(printf '%s' "$MODULES" | wc -w | tr -d ' ') modules; every local require is listed"
 grep -F "const AGENT_VERSION = '$V';" "$STAGE/server.js" >/dev/null || die "server.js in the package is not version $V"
 ok "server.js declares AGENT_VERSION '$V'"
 
@@ -660,6 +761,7 @@ cat <<EOF
 ${BOLD}Plan${RST}
   install : agent $V (commit $C7) into $NEW
   from    : ${FROM_VERSION:-nothing running} ${LIVE:+at $LIVE}
+  order   : $ORDER_NOTE
   backup  : $BACKUPS/mini-$TS
   old folder is left untouched; rollback = /bin/bash install.sh --rollback
 EOF
@@ -847,6 +949,7 @@ REPORT="$(cat <<EOF
 result: SUCCESS
 installer: $INSTALLER_VERSION
 agent: ${FROM_VERSION:-none} -> $RB_VERSION
+version order: $ORDER_NOTE
 commit: $RB_COMMIT
 package sha256: $TAR_SHA
 folder: $NEW

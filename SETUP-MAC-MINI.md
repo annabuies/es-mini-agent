@@ -130,7 +130,7 @@ The real proof is step 7 (a file appears when recording). This is just an early 
 
 ## Step 6 — Install / refresh the agent with OBS mode ON (Robbie in Terminal)
 
-Use the pinned installer: **[docs/INSTALL.md](docs/INSTALL.md)**. A fresh Mini uses its "Fresh Mini" section, with the property's values in an `ES_MINI_CONFIG` file (mode 600; at least `BUILDING_ID`, `RECORD_CONTROL_KEY`, `OBS_SOURCES`, `OBS_WS_PASSWORD`, `OBS_RECORD_DIR`). An existing Mini uses the 3-step update. Either way Anna sends the exact line with the release version and hashes.
+Use the one line: **[docs/INSTALL.md](docs/INSTALL.md)** "One line" (`curl -fsSL https://evrybdystudios.com/install/mini | bash`, plus `-s -- --code` and a setup code from Anna on a fresh Mini). The fallback for a fresh Mini is its "Fresh Mini" section, with the property's values in an `ES_MINI_CONFIG` file (mode 600; at least `BUILDING_ID`, `RECORD_CONTROL_KEY`, `OBS_SOURCES`, `OBS_WS_PASSWORD`, `OBS_RECORD_DIR`). An existing Mini uses the 3-step update. Either way Anna sends the exact line with the release version and hashes.
 
 **Do not** use the old `bash <(curl …/main/install.sh)` one-liner: it installed whatever was on `main` and rebuilt the plist from 22 fixed keys.
 

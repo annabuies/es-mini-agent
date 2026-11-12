@@ -1,0 +1,276 @@
+TAP version 13
+# Subtest: bootstrap.sh and stamp-bootstrap.sh parse under /bin/bash 3.2
+ok 1 - bootstrap.sh and stamp-bootstrap.sh parse under /bin/bash 3.2
+  ---
+  duration_ms: 10.772792
+  type: 'test'
+  ...
+# Subtest: everything runs from main(), called on the last line (a cut-off download runs nothing)
+ok 2 - everything runs from main(), called on the last line (a cut-off download runs nothing)
+  ---
+  duration_ms: 13.655709
+  type: 'test'
+  ...
+# Subtest: an unstamped script refuses before downloading anything
+ok 3 - an unstamped script refuses before downloading anything
+  ---
+  duration_ms: 41.702292
+  type: 'test'
+  ...
+# Subtest: stamp-bootstrap.sh refuses bad values and replaces exactly the five lines
+ok 4 - stamp-bootstrap.sh refuses bad values and replaces exactly the five lines
+  ---
+  duration_ms: 44.124333
+  type: 'test'
+  ...
+# Subtest: a wrong install.sh hash stops before any code is used or anything is installed
+ok 5 - a wrong install.sh hash stops before any code is used or anything is installed
+  ---
+  duration_ms: 581.66775
+  type: 'test'
+  ...
+# Subtest: new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+ok 6 - new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+  ---
+  duration_ms: 1116.989208
+  type: 'test'
+  ...
+# Subtest: hidden input: echo is off for every password and back on after; plain answers are not hidden
+ok 7 - hidden input: echo is off for every password and back on after; plain answers are not hidden
+  ---
+  duration_ms: 890.923958
+  type: 'test'
+  ...
+# Subtest: empty answers leave optional keys out; the power strip is skipped by default
+ok 8 - empty answers leave optional keys out; the power strip is skipped by default
+  ---
+  duration_ms: 887.338084
+  type: 'test'
+  ...
+# Subtest: update path (existing plist): no code, no questions, no settings file, no --obs-launcher
+ok 9 - update path (existing plist): no code, no questions, no settings file, no --obs-launcher
+  ---
+  duration_ms: 445.982333
+  type: 'test'
+  ...
+# Subtest: a code on a Mini that is already set up is refused before it is sent
+ok 10 - a code on a Mini that is already set up is refused before it is sent
+  ---
+  duration_ms: 82.784708
+  type: 'test'
+  ...
+# Subtest: a new Mini without a code stops and says how to get one
+ok 11 - a new Mini without a code stops and says how to get one
+  ---
+  duration_ms: 81.827667
+  type: 'test'
+  ...
+# Subtest: setup code answers: 404, 429, 503, network error each stop with nothing installed
+ok 12 - setup code answers: 404, 429, 503, network error each stop with nothing installed
+  ---
+  duration_ms: 2178.96575
+  type: 'test'
+  ...
+# Subtest: a malformed code is refused without calling the endpoint
+ok 13 - a malformed code is refused without calling the endpoint
+  ---
+  duration_ms: 711.410416
+  type: 'test'
+  ...
+# Subtest: a bad answer from the cloud (bad key name, line break, building mismatch) stops before install
+ok 14 - a bad answer from the cloud (bad key name, line break, building mismatch) stops before install
+  ---
+  duration_ms: 3087.449375
+  type: 'test'
+  ...
+# Subtest: install.sh failure modes map to exit codes and the settings file is still removed
+ok 15 - install.sh failure modes map to exit codes and the settings file is still removed
+  ---
+  duration_ms: 2668.48475
+  type: 'test'
+  ...
+# Subtest: --dry-run on a new Mini uses no code and passes --dry-run with placeholders only
+ok 16 - --dry-run on a new Mini uses no code and passes --dry-run with placeholders only
+  ---
+  duration_ms: 446.484375
+  type: 'test'
+  ...
+# Subtest: --rollback passes through (with a folder) and skips the relay
+ok 17 - --rollback passes through (with a folder) and skips the relay
+  ---
+  duration_ms: 448.188709
+  type: 'test'
+  ...
+# Subtest: relay: certificate waiting -> relay kit verified, extracted outside the temp folder, run with host + room
+ok 18 - relay: certificate waiting -> relay kit verified, extracted outside the temp folder, run with host + room
+  ---
+  duration_ms: 988.844209
+  type: 'test'
+  ...
+# Subtest: relay on an update takes the room from the plist BUILDING_ID
+ok 19 - relay on an update takes the room from the plist BUILDING_ID
+  ---
+  duration_ms: 547.952542
+  type: 'test'
+  ...
+# Subtest: relay failure is reported (exit 3) and does not roll back the agent
+ok 20 - relay failure is reported (exit 3) and does not roll back the agent
+  ---
+  duration_ms: 984.559875
+  type: 'test'
+  ...
+# Subtest: relay kit with a wrong hash or an extra file is refused (exit 3), agent untouched
+ok 21 - relay kit with a wrong hash or an extra file is refused (exit 3), agent untouched
+  ---
+  duration_ms: 1054.892375
+  type: 'test'
+  ...
+# Subtest: relay is skipped with --no-relay, with two certificates, or when the release has no kit
+ok 22 - relay is skipped with --no-relay, with two certificates, or when the release has no kit
+  ---
+  duration_ms: 2691.074667
+  type: 'test'
+  ...
+# Subtest: no terminal to answer in: stops before downloading
+ok 23 - no terminal to answer in: stops before downloading
+  ---
+  duration_ms: 81.159708
+  type: 'test'
+  ...
+# Subtest: test hooks are honoured only with ES_BOOT_TEST=1
+ok 24 - test hooks are honoured only with ES_BOOT_TEST=1
+  ---
+  duration_ms: 0.394166
+  type: 'test'
+  ...
+# Subtest: bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reject the whole update)
+ok 25 - bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reject the whole update)
+  ---
+  duration_ms: 0.225333
+  type: 'test'
+  ...
+# Subtest: OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins
+ok 26 - OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins
+  ---
+  duration_ms: 1770.234542
+  type: 'test'
+  ...
+# Subtest: install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED
+ok 27 - install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED
+  ---
+  duration_ms: 493.403458
+  type: 'test'
+  ...
+# Subtest: R46: a Mini running a NEWER agent stops before any download (DOWNGRADE REFUSED)
+ok 28 - R46: a Mini running a NEWER agent stops before any download (DOWNGRADE REFUSED)
+  ---
+  duration_ms: 102.269833
+  type: 'test'
+  ...
+# Subtest: R46: string order is not used ("2026.11.09-10" running is newer than "2026.11.09-1")
+ok 29 - R46: string order is not used ("2026.11.09-10" running is newer than "2026.11.09-1")
+  ---
+  duration_ms: 100.926041
+  type: 'test'
+  ...
+# Subtest: R46: a running lane build cannot be ordered: stop, nothing downloaded
+ok 30 - R46: a running lane build cannot be ordered: stop, nothing downloaded
+  ---
+  duration_ms: 100.107541
+  type: 'test'
+  ...
+# Subtest: R46: an older or equal running agent continues to install.sh, which re-checks
+ok 31 - R46: an older or equal running agent continues to install.sh, which re-checks
+  ---
+  duration_ms: 908.68075
+  type: 'test'
+  ...
+# Subtest: R46: install.sh refusing a downgrade is reported as STOPPED (exit 1), not a failed install
+ok 32 - R46: install.sh refusing a downgrade is reported as STOPPED (exit 1), not a failed install
+  ---
+  duration_ms: 453.342875
+  type: 'test'
+  ...
+# Subtest: E15: a second property enrols as its own building; nothing names bench-1
+ok 33 - E15: a second property enrols as its own building; nothing names bench-1
+  ---
+  duration_ms: 890.638167
+  type: 'test'
+  ...
+# Subtest: vectors: valid versions parse, invalid ones (lane builds, bad dates, padding) do not
+ok 34 - vectors: valid versions parse, invalid ones (lane builds, bad dates, padding) do not
+  ---
+  duration_ms: 1.433125
+  type: 'test'
+  ...
+# Subtest: vectors: compare is numeric (date, N), null when not comparable
+ok 35 - vectors: compare is numeric (date, N), null when not comparable
+  ---
+  duration_ms: 0.310333
+  type: 'test'
+  ...
+# Subtest: checkTarget: the 2026-11-12 bench case (registry 2026.11.05-1 over running 2026.11.09-1) is refused
+ok 36 - checkTarget: the 2026-11-12 bench case (registry 2026.11.05-1 over running 2026.11.09-1) is refused
+  ---
+  duration_ms: 0.247791
+  type: 'test'
+  ...
+# Subtest: checkTarget: no target, short commit, malformed version, unknown running, other commit, bad digest
+ok 37 - checkTarget: no target, short commit, malformed version, unknown running, other commit, bad digest
+  ---
+  duration_ms: 0.228458
+  type: 'test'
+  ...
+# Subtest: checkTarget: forward, same-version reinstall, and an AUTHORISED rollback are allowed
+ok 38 - checkTarget: forward, same-version reinstall, and an AUTHORISED rollback are allowed
+  ---
+  duration_ms: 1.115042
+  type: 'test'
+  ...
+# Subtest: pinnedRawBase: the default branch URL becomes the target commit; a mirror is kept
+ok 39 - pinnedRawBase: the default branch URL becomes the target commit; a mirror is kept
+  ---
+  duration_ms: 0.147334
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: every refusal happens before any network call and touches nothing
+ok 40 - runSelfUpdate: every refusal happens before any network call and touches nothing
+  ---
+  duration_ms: 13.950917
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: staged code that is not the target version is refused at verify (nothing swapped)
+ok 41 - runSelfUpdate: staged code that is not the target version is refused at verify (nothing swapped)
+  ---
+  duration_ms: 1828.486042
+  type: 'test'
+  ...
+# [self-update] swapped 23 module(s) to 2026.11.09-1 dddddddddddddddddddddddddddddddddddddddd; restart pending
+# Subtest: runSelfUpdate: a module-set digest mismatch is refused; the right digest installs and records version + commit
+ok 42 - runSelfUpdate: a module-set digest mismatch is refused; the right digest installs and records version + commit
+  ---
+  duration_ms: 3757.837083
+  type: 'test'
+  ...
+# Subtest: runSelfUpdate: one tampered module fails the digest, so a mirror cannot swap code in
+ok 43 - runSelfUpdate: one tampered module fails the digest, so a mirror cannot swap code in
+  ---
+  duration_ms: 1826.050584
+  type: 'test'
+  ...
+# [self-update] swapped 23 module(s) to main-tip; restart pending
+# Subtest: R46 fail-before: the pre-guard self-update (c2b719f) installs whatever the base serves, with no target at all
+ok 44 - R46 fail-before: the pre-guard self-update (c2b719f) installs whatever the base serves, with no target at all
+  ---
+  duration_ms: 2053.345542
+  type: 'test'
+  ...
+1..44
+# tests 44
+# suites 0
+# pass 44
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 34646.333459

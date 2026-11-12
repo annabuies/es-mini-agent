@@ -1,15 +1,68 @@
-# Install or update a Mac mini (installer v2)
+# Install or update a Mac mini
 
-One command installs a fresh Mac mini or updates an existing one. It installs a **pinned, hash-verified release** into its own folder, keeps every setting, backs up first, checks the result, and can roll back.
+One line in Terminal installs a fresh Mac mini or updates an existing one. Underneath it is installer v2: a **pinned, hash-verified release** in its own folder. It keeps every setting, backs up first, checks the result, and can roll back.
 
 - New property, from "signed" to "first take": [NEW-PROPERTY.md](NEW-PROPERTY.md).
 - Cameras, OBS scenes and plugins (GUI steps a person does): [../SETUP-MAC-MINI.md](../SETUP-MAC-MINI.md) steps 2–5.
+- Live steps for Anna (release, codes, deploys): [RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md).
 
 **Never** use the old `bash <(curl …/main/install.sh)` one-liner, `update`, or self-update to switch runtimes. `main` is only what the `update` op would pull, and `update` is never queued (see Known limits).
 
 ---
 
-## For Robbie: update the Mini in 3 steps
+## One line
+
+Do this in **Terminal on the Mac mini itself** (not over SSH). Pick a time with **nothing booked for about 30 minutes**.
+
+**Update an existing Mini:**
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash
+```
+
+**Brand-new Mini.** Anna makes a setup code for that room first. It works once and expires after 24 hours.
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --code
+```
+
+It asks for the code, then for the room settings: the OBS recording folder, the OBS WebSocket password, the camera web login, and the power strip only if it passed bench Form 4. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
+
+Then:
+
+1. Read the plan it prints, **type `yes`**, press Return.
+2. Wait about a minute. The end says `DONE` and shows three blocks: `ES MINI INSTALL REPORT`, the preview relay (or "skipped"), and `ES MINI STARTER REPORT`.
+3. **Send Anna everything from `===== ES MINI INSTALL REPORT =====` to the end.** It has names, versions and folders only, never a password, key or code.
+
+| It ends with | Means | Do |
+|---|---|---|
+| `DONE` | the agent is installed (or already was); the relay line says what happened to the preview relay | send Anna the report |
+| `STOPPED: nothing was changed` | a check failed before anything was touched (busy room, bad code, no internet) | read the `[error]` line, fix it, run the same line again |
+| `INSTALL FAILED` | the agent did not read back; it was put back on the old version automatically | send Anna the whole window |
+| `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |
+
+Other options (after `bash -s --`): `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
+
+**What happens underneath.** The line fetches `bootstrap.sh`: `evrybdystudios.com/install/mini` redirects to the newest release's `bootstrap.sh` on GitHub. The release's values are stamped into it. It:
+
+1. checks macOS, Apple silicon, not sudo, and a terminal to answer in;
+2. downloads that release's `install.sh` and refuses it unless its SHA-256 matches;
+3. on a new Mini, trades the code once at `POST https://api.evrybdystudios.com/api/mini-enroll` for the room's settings, written to a mode-600 temp file that is deleted on every exit;
+4. runs `install.sh` (with `--obs-launcher` on a new Mini), whose report is unchanged;
+5. installs the preview relay if Anna has copied its certificate into `~/es-preview-certs-inbox`;
+6. prints one summary.
+
+Exit codes: 0 done, 1 stopped, 2 install failed, 3 agent done but relay failed.
+
+A code on a Mini that is already set up is refused before it is sent. An update asks nothing: `install.sh` keeps every existing setting.
+
+**If our domain is down or blocked:** the same starter is at `https://github.com/annabuies/es-mini-agent/releases/latest/download/bootstrap.sh` (same `| bash`). Without GitHub, use the long line or "No GitHub at the property" below.
+
+---
+
+## Fallback: the long line (no starter)
+
+### For Robbie: update the Mini in 3 steps
 
 Do this in **Terminal on the Mac mini itself** (not over SSH, not from another computer). Pick a time with **nothing booked for about 30 minutes**.
 
@@ -145,3 +198,17 @@ Live, read-only: Worker version `266905e7-ccda-4330-9337-63106428d263` (2026-11-
 3. **TCC** as above.
 4. **`update` still pulls `main`.** Until it is redesigned, merge Mini PRs only after the package install is verified, and never queue `update`.
 5. The installer detects Homebrew, OBS and the plugins but never installs apps. Homebrew needs the Mac password; OBS and plugins follow `SETUP-MAC-MINI.md`.
+
+### One-line starter (2026-11-09)
+
+6. **A setup code hands the room the one shared `RECORD_CONTROL_KEY`** (limit 1). A per-room key is a separate Worker change.
+7. **`RECORD_TARGET_BUILDING_ID` is one value** in the es-os-app Worker (checked at `fde3769`). A second room's Mini polls and heartbeats under its own `BUILDING_ID` (`api/record.js:984`), and its kiosk uses its room account's `building_id` (`lib/authz.js:113`). But these still act on the deployment's single room:
+   - member phone readiness (`api/membership.js:186`);
+   - the reserve warm-up (`api/reserve.js:160`, `:252`);
+   - the unreserve live-take check (`api/unreserve.js:99`);
+   - commands sent with the ops bearer or by a member (`lib/authz.js:111-121`).
+
+   A second live room needs that Worker change first.
+8. **GitHub `releases/latest` and `fleet_releases.is_latest` are set separately, by hand.** The runbook does both in one step. The starter prints its own release in the report, so a mismatch shows.
+9. **The starter itself has no hash check.** Trust comes from HTTPS to `evrybdystudios.com` and `github.com`, as with Homebrew or Claude Code. Everything it downloads is checked against hashes stamped at release.
+10. **A code typed after `--code` sits in shell history and in `ps` for the seconds before it is used.** It works once and expires after 24 hours. Bare `--code` (it asks) keeps it out of both.
