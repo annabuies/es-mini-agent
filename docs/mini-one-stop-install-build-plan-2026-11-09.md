@@ -277,7 +277,7 @@ Commit each item separately. Never push. After every code change, run the offlin
   3. deploy es-os-app;
   4. deploy es-site-edge;
   5. package and publish release `v<next>` with `bootstrap.sh` + relay assets **and** set `fleet_releases.is_latest`;
-  6. mint a code for bench-1;
+  6. mint a code for bench-1 (**withdrawn 2026-12-07: never do this**, it would lock the live Mini out; see RUNBOOK-one-stop-install.md);
   7. Robbie runs the update line (no code) as the field test;
   8. the first fresh-Mini install uses a code.
 - `docs/ROBBIE-MESSAGES-2026-11-09.md`: a draft for the new flow. Short lines, no em dashes, never sent by Claude.

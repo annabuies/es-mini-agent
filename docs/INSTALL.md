@@ -3,6 +3,7 @@
 One line in Terminal installs a fresh Mac mini or updates an existing one. Underneath it is installer v2: a **pinned, hash-verified release** in its own folder. It keeps every setting, backs up first, checks the result, and can roll back.
 
 - New property, from "signed" to "first take": [NEW-PROPERTY.md](NEW-PROPERTY.md).
+- The setup page for the person in the room: [setup/index.html](setup/index.html).
 - Cameras, OBS scenes and plugins (GUI steps a person does): [../SETUP-MAC-MINI.md](../SETUP-MAC-MINI.md) steps 2–5.
 - Live steps for Anna (release, codes, deploys): [RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md).
 
@@ -12,7 +13,7 @@ One line in Terminal installs a fresh Mac mini or updates an existing one. Under
 
 ## One line
 
-Do this in **Terminal on the Mac mini itself** (not over SSH). Pick a time with **nothing booked for about 30 minutes**.
+Do this in **Terminal on the Mac mini itself** (not over SSH). For an update, pick a time with **nothing booked for about 30 minutes**.
 
 **Update an existing Mini:**
 
@@ -20,15 +21,23 @@ Do this in **Terminal on the Mac mini itself** (not over SSH). Pick a time with 
 curl -fsSL https://evrybdystudios.com/install/mini | bash
 ```
 
-**Brand-new Mini.** Anna makes a setup code for that room first. It works once and expires after 24 hours.
+**Brand-new Mini.** Anna adds the room in the cloud first.
 
 ```bash
 curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --code
 ```
 
-It asks for the code, then for the room settings: the OBS recording folder, the OBS WebSocket password, the camera web login, and the power strip only if it passed bench Form 4. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
+The first run does the Mac's prep: it asks for the Mac password once, then installs what is missing (Homebrew, Node 22 or higher, ffmpeg, the OBS app) and sets the Mini to start again after a power cut. It prints one `ok`, `warn` or `missing` line per need. If OBS's own setup is missing, it stops there (`STOPPED HERE`) with three by-hand steps: the two plugins (Source Record, DistroAV), the WebSocket password on port 4455, and the camera sources. No setup code is used yet.
 
-Then:
+**Run the same line again** after that. Now it asks for the code. Anna makes it for that room and reads it out by phone; it works once and expires (24 hours unless she sets another time). Then it asks for the room settings: the OBS recording folder, the OBS WebSocket password, the camera web login, and the power strip only if it passed bench Form 4. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
+
+**See what a Mac has and lacks** (changes nothing, needs no code, no password):
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --check
+```
+
+Then, on an install or update:
 
 1. Read the plan it prints, **type `yes`**, press Return.
 2. Wait about a minute. The end says `DONE` and shows three blocks: `ES MINI INSTALL REPORT`, the preview relay (or "skipped"), and `ES MINI STARTER REPORT`.
@@ -37,26 +46,29 @@ Then:
 | It ends with | Means | Do |
 |---|---|---|
 | `DONE` | the agent is installed (or already was); the relay line says what happened to the preview relay | send Anna the report |
-| `STOPPED: nothing was changed` | a check failed before anything was touched (busy room, bad code, no internet) | read the `[error]` line, fix it, run the same line again |
+| `STOPPED: nothing was changed` | a check failed before anything was touched (busy room, bad code, no internet, password not accepted) | read the `[error]` line, fix it, run the same line again |
+| `STOPPED: the agent was not installed` | the prep installed something, then a check failed. If it also says the setup code is used up, get a new one | read the `[error]` line, fix it, run the same line again |
+| `STOPPED HERE` | new Mini: OBS still needs its own setup. The code was not used | do the three steps it prints, run the same line again |
 | `INSTALL FAILED` | the agent did not read back; it was put back on the old version automatically | send Anna the whole window |
 | `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |
 
-Other options (after `bash -s --`): `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
+Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
 
-**What happens underneath.** The line fetches `bootstrap.sh`: `evrybdystudios.com/install/mini` redirects to the newest release's `bootstrap.sh` on GitHub. The release's values are stamped into it. It:
+**What happens underneath.** The line fetches `bootstrap.sh`: `evrybdystudios.com/install/mini` redirects to the `bootstrap.sh` of **one pinned release** (`INSTALL_MINI_RELEASE` in the es-site-edge Worker, changed only in a reviewed release step; never GitHub's "latest"). The release's values are stamped into it. It:
 
 1. checks macOS, Apple silicon, not sudo, and a terminal to answer in;
-2. downloads that release's `install.sh` and refuses it unless its SHA-256 matches;
-3. on a new Mini, trades the code once at `POST https://api.evrybdystudios.com/api/mini-enroll` for the room's settings, written to a mode-600 temp file that is deleted on every exit;
-4. runs `install.sh` (with `--obs-launcher` on a new Mini), whose report is unchanged;
-5. installs the preview relay if Anna has copied its certificate into `~/es-preview-certs-inbox`;
-6. prints one summary.
+2. on a new Mini only, does the prep above. Homebrew's installer comes from Homebrew's own address (`raw.githubusercontent.com/Homebrew/install/HEAD/install.sh`): it is the one download the release does not pin. Everything else comes through `brew` or the release;
+3. downloads that release's `install.sh` and refuses it unless its SHA-256 matches;
+4. on a new Mini, trades the code once at `POST https://api.evrybdystudios.com/api/mini-enroll` for the room's settings, written to a mode-600 temp file that is deleted on every exit;
+5. runs `install.sh` (with `--obs-launcher` on a new Mini), whose report is unchanged;
+6. installs the preview relay if Anna has copied its certificate into `~/es-preview-certs-inbox`;
+7. prints one summary.
 
-Exit codes: 0 done, 1 stopped, 2 install failed, 3 agent done but relay failed.
+Exit codes: 0 done, 1 stopped before the agent was installed, 2 install failed, 3 agent done but relay failed, 4 OBS still needs its setup. With `--check`: 0 nothing missing, 1 something missing.
 
-A code on a Mini that is already set up is refused before it is sent. An update asks nothing: `install.sh` keeps every existing setting.
+A code on a Mini that is already set up is refused before it is sent. An update installs nothing new on the Mac and asks no room settings: `install.sh` keeps every existing one.
 
-**If our domain is down or blocked:** the same starter is at `https://github.com/annabuies/es-mini-agent/releases/latest/download/bootstrap.sh` (same `| bash`). Without GitHub, use the long line or "No GitHub at the property" below.
+**If the short address is down or blocked:** the same starter is at `https://github.com/annabuies/es-mini-agent/releases/download/v<VERSION>/bootstrap.sh` (same `| bash`), where `<VERSION>` is the pinned release Anna names. Do not use `releases/latest`. Without GitHub, use the long line or "No GitHub at the property" below.
 
 ---
 
@@ -97,15 +109,15 @@ It must end with `ROLLED BACK` and the old version number.
 
 ## For Anna: produce the command
 
-1. **Package** (repo, no network). For the 2026-11-05 candidate:
+1. **Package** (repo, no network). For the current release, 2026.11.09-1 (agent `d63bf49`), from a checkout of the reviewed commit:
 
    ```bash
-   cd /Users/annabui/build/es-mini-one-command-20261106-mini && rm -rf /private/tmp/es-mini-pkg && /bin/bash scripts/build-mini-package.sh /Users/annabui/code/es-mini-agent /private/tmp/es-mini-pkg 20230f2 2026.11.05-1 && cat /private/tmp/es-mini-pkg/RELEASE.txt
+   /bin/bash scripts/build-mini-package.sh "$PWD" "$HOME/code/_worktrees/es-mini-pkg" d63bf49 2026.11.09-1 HEAD && cat "$HOME/code/_worktrees/es-mini-pkg/RELEASE.txt"
    ```
 
-   Expect `files=29 modules=23` and `tar_sha256=a62d02a7d2d1a1c24f61383f5361a42f1a7a22c87da969af4f09addf8ab3c802`. The script refuses a version that is not the commit's `package.json` / `AGENT_VERSION`.
+   Expect `files=29 modules=23` and `tar_sha256=550e4f55a3e77e73829962ccf4f8400cdd5e27dffe8886c0e2a7a8b05cc50291` (the published asset's hash, rebuilt 2026-12-07). The script refuses a version that is not the commit's `package.json` / `AGENT_VERSION`.
 
-2. **Release** (after an audit GO): a GitHub release `v<VERSION>` on the package commit with three assets: the tar, `SHA256SUMS-files-<VERSION>.txt`, and `install.sh` from the reviewed installer commit. The repo is public, so the assets need no login.
+2. **Release** (after an audit GO): a GitHub release `v<VERSION>` on the package commit with the tar, `SHA256SUMS-files-<VERSION>.txt` and `install.sh` from the reviewed installer commit, plus `bootstrap.sh` and `relay-kit-<VERSION>.tar` for the one line ([RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md) step 4). The repo is public, so the assets need no login.
 
 3. **Fill the command** from step 1 above:
    - `<VERSION>` = `version=` from `RELEASE.txt`.
@@ -193,22 +205,17 @@ Live, read-only: Worker version `266905e7-ccda-4330-9337-63106428d263` (2026-11-
 
 ## Known limits
 
-1. **One shared `RECORD_CONTROL_KEY`** for all Minis (`api/record.js` checks one secret). Rotating it means re-running the installer on every Mini with the new key in `ES_MINI_CONFIG` (mode 600; never on the command line). Per-building keys are a separate Worker project.
+1. **The shared `RECORD_CONTROL_KEY`** is used by `bench-1` (set up before room keys) and by ops. A Mini set up with a code gets its **own** room key, and the Worker refuses the shared key for that building from then on (es-os-app `api/mini-enroll.js`, `api/record.js`). So **never redeem a code for a room whose Mini runs on the shared key**: that Mini stops taking commands until it is set up again. Rotating the shared key means re-running the installer on every Mini that uses it, with the new key in `ES_MINI_CONFIG` (mode 600; never on the command line).
 2. **Login policy.** A user LaunchAgent runs only while that user is logged in. After a power cut, `autorestart 1` boots the Mini, but recording resumes only after login (FileVault off + automatic login, or a person). The installer reports FileVault and auto-restart; it never changes them.
 3. **TCC** as above.
 4. **`update` still pulls `main`.** Until it is redesigned, merge Mini PRs only after the package install is verified, and never queue `update`.
-5. The installer detects Homebrew, OBS and the plugins but never installs apps. Homebrew needs the Mac password; OBS and plugins follow `SETUP-MAC-MINI.md`.
+5. `install.sh` installs only Node and ffmpeg through Homebrew. Homebrew itself and the OBS app are installed by the one line's prep on a new Mini (`bootstrap.sh`), not by the long line. The OBS plugins, WebSocket and sources are always by hand (`SETUP-MAC-MINI.md`).
 
 ### One-line starter (2026-11-09)
 
-6. **A setup code hands the room the one shared `RECORD_CONTROL_KEY`** (limit 1). A per-room key is a separate Worker change.
-7. **`RECORD_TARGET_BUILDING_ID` is one value** in the es-os-app Worker (checked at `fde3769`). A second room's Mini polls and heartbeats under its own `BUILDING_ID` (`api/record.js:984`), and its kiosk uses its room account's `building_id` (`lib/authz.js:113`). But these still act on the deployment's single room:
-   - member phone readiness (`api/membership.js:186`);
-   - the reserve warm-up (`api/reserve.js:160`, `:252`);
-   - the unreserve live-take check (`api/unreserve.js:99`);
-   - commands sent with the ops bearer or by a member (`lib/authz.js:111-121`).
-
-   A second live room needs that Worker change first.
-8. **GitHub `releases/latest` and `fleet_releases.is_latest` are set separately, by hand.** The runbook does both in one step. The starter prints its own release in the report, so a mismatch shows.
+6. **A code is used up as soon as the cloud answers.** If `install.sh` then stops (for example under 20 GB free), ask for a new code.
+7. **A second live room** still meets these in the es-os-app Worker (checked 2026-12-07): one booking calendar for all rooms (`lib/availability.js:65-69`); `RECORD_TARGET_BUILDING_ID` is one value, used for the ops key (`lib/authz.js:177-184`); and once there are two physical rooms, a member with no booking resolves to no room (`lib/authz.js:197-199`). Each is Anna's decision ([setup/florence-1-WORKSHEET.md](setup/florence-1-WORKSHEET.md)).
+8. **The starter has no downgrade guard.** The pinned release (`INSTALL_MINI_RELEASE`) must never be older than what the Minis run. `fleet_releases.is_latest` is set separately, by hand.
 9. **The starter itself has no hash check.** Trust comes from HTTPS to `evrybdystudios.com` and `github.com`, as with Homebrew or Claude Code. Everything it downloads is checked against hashes stamped at release.
-10. **A code typed after `--code` sits in shell history and in `ps` for the seconds before it is used.** It works once and expires after 24 hours. Bare `--code` (it asks) keeps it out of both.
+10. **A code typed after `--code` sits in shell history and in `ps`** until the run ends (the prep can take many minutes first). It works once and expires. Bare `--code` (it asks) keeps it out of both; every command on the setup page is the bare form.
+11. **The prep is proven with stubs only** until the first new Mini is set up ([RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md) step 8).
