@@ -16,7 +16,7 @@ You are auditing the room setup work for EVRYBDY OS "The Studio": the one line t
 
 The mini range holds three things: PR #28's relay installer (merge `3643140`, its own PR, still open), the 11-09 one-line build (up to `c2b719f`), and today's work (merge `82b5a8c`, then C2 to C6). Look hardest at `82b5a8c..HEAD`.
 
-Read first: `docs/RUNBOOK-one-stop-install.md`, `docs/INSTALL.md` "One line" and "Known limits", `bootstrap.sh`, `docs/setup/index.html`, `docs/setup/florence-1-WORKSHEET.md`. The plan is es-os-app `docs/build62-robbie-1207-build-plan-2026-12-07.md`, "Work package C" and decisions P16 and P19. es-os-app `docs/MINI-ENROLL.md` is **stale** (it predates per-room keys): trust the code.
+Read first: `docs/RUNBOOK-one-stop-install.md`, `docs/INSTALL.md` "One line" and "Known limits", `bootstrap.sh`, `docs/setup/index.html`, `docs/setup/florence-1-WORKSHEET.md`. The plan is es-os-app `docs/build62-robbie-1207-build-plan-2026-12-07.md`, "Work package C" and decisions P16 and P19. es-os-app `docs/MINI-ENROLL.md` was rewritten from the code on the Build 62 branch (the worktree in the table): check it, and trust the code if they differ. Live es-os-app is `861b7a36` (passcode hotfix).
 
 ## What changed today
 

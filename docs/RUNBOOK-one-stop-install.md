@@ -17,7 +17,7 @@ Audit: [room-setup-audit-round1-2026-12-07.md](room-setup-audit-round1-2026-12-0
 | Mini build branch | `claude/es-mini-one-stop-install-20261109` (contains `origin/main` `d63bf49` and PR #28) |
 | ab-wiki branch | `claude/es-install-url-20261109` (pins `INSTALL_MINI_RELEASE` to `v2026.11.09-1`) |
 | GitHub release | `v2026.11.09-1` (Latest): tag `d63bf49`; tar `550e4f55…0291`, `install.sh` `8caa2507…242f`, sums. **No `bootstrap.sh` yet** |
-| es-os-app live version | `2ecffaa4-5dbe-48f2-94aa-62dbb7e9c6db` (Build 61, 12-06). `/api/mini-enroll` is live |
+| es-os-app live version | `861b7a36-e460-4af9-8062-013d464e532a` (passcode hotfix, 12-07). `/api/mini-enroll` is live. It changes with each Build 62 deploy or `secret put` |
 | es-os-app Worker secrets | the four `MINI_S3_*` are **missing** |
 | es-site-edge live version (rollback target) | `72dd9eb8-8921-4e88-be0a-be9c313439ac` (10-19). `/install/mini` is not live |
 | bench-1 agent | `2026.11.09-1` (`d63bf49`) |
@@ -30,7 +30,7 @@ If any of these has changed on the day, stop and re-check before the step that u
 
 ## 1. Migration 0127: DONE
 
-Nothing to run. Read 2026-12-07: `studios.mini_enroll_codes` and `studios.mini_room_credentials` exist and are empty, and the mint, peek, redeem and revoke functions exist. The es-os-app deploy the 11-09 runbook asked for is also done (the endpoint is in the live Build 61 Worker).
+Nothing to run. Read 2026-12-07: `studios.mini_enroll_codes` and `studios.mini_room_credentials` exist and are empty, and the mint, peek, redeem and revoke functions exist. The es-os-app deploy the 11-09 runbook asked for is also done (the endpoint is in the live Worker).
 
 ## 2. The four Worker secrets for Mini uploads (Anna only)
 
