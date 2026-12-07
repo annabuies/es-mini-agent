@@ -7,7 +7,7 @@
 | Item | Value | State |
 | --- | --- | --- |
 | Property | The Florence, `fccbc9d1-b365-43ea-98d1-9c22b7ce1d89` | name read from `studios.properties`, 12-07 |
-| Room id (`building_id`) | `florence-1` | from the Build 62 plan. The 12-04 setup sheet used `the-florence-room-1`. **Pick one before step A: a room id is never renamed or reused** |
+| Room id (`building_id`) | `florence-1` | **Decided: Anna, 2026-12-07.** Not `the-florence-room-1` (the 12-04 setup sheet's name). Read live 12-07: neither id exists yet in `fleet_buildings`, `physical_rooms` or `portal_clients`. A room id is never renamed or reused |
 | Cameras | 2 | **UNCONFIRMED** (12-04 setup sheet, from the contract summary). Confirm with Robbie |
 | Mics | 3 | **UNCONFIRMED** (same source). Confirm with Robbie |
 | Rooms today | one: `bench-1` | `studios.physical_rooms` and `studios.fleet_buildings`, read 12-07 |
