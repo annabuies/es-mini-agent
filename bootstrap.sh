@@ -294,6 +294,8 @@ main() {
 
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0
   local PREP_DID="" SUDO_KEEP="" NEED_TOOLS=0 NEED_OBS=0 NEED_POWER=0
+  # Set the moment the cloud accepts a code (the room's key is bound then): every stop after it says so.
+  local CODE_USED="not used" REPORTED=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --code)
@@ -317,8 +319,10 @@ main() {
   warn() { printf '%s[warn]%s %s\n' "$YLW" "$RST" "$*"; }
   stop() {
     printf '%s[error]%s %s\n' "$RED" "$RST" "$*" >&2
-    if [ -z "$PREP_DID" ]; then printf '\n%s%sSTOPPED: nothing was changed.%s\n' "$RED" "$BOLD" "$RST" >&2
-    else printf '\n%s%sSTOPPED: the agent was not installed.%s What the prep started on stays:%s\n' "$RED" "$BOLD" "$RST" "$PREP_DID" >&2; fi
+    if [ -n "$PREP_DID" ]; then printf '\n%s%sSTOPPED: the agent was not installed.%s What the prep started on stays:%s\n' "$RED" "$BOLD" "$RST" "$PREP_DID" >&2
+    elif [ "$CODE_USED" != "not used" ]; then printf '\n%s%sSTOPPED: the agent was not installed.%s\n' "$RED" "$BOLD" "$RST" >&2
+    else printf '\n%s%sSTOPPED: nothing was changed.%s\n' "$RED" "$BOLD" "$RST" >&2; fi
+    if [ "$CODE_USED" != "not used" ]; then printf 'The setup code is used up: ask Anna for a new one.\n' >&2; REPORTED=1; fi
     exit 1
   }
 
@@ -341,6 +345,11 @@ main() {
   boot_cleanup() {
     boot_sudo_done
     if [ "$HIDDEN" = 1 ]; then stty echo < "$TTY_IN" 2>/dev/null || true; HIDDEN=0; fi
+    # Ctrl-C or a closed window after the code was used, before the report: say it is used up.
+    if [ "$CODE_USED" != "not used" ] && [ "$REPORTED" = 0 ]; then
+      REPORTED=1
+      printf '\nSTOPPED before the end. The setup code is used up: ask Anna for a new one.\n' >&2
+    fi
     rm -rf "$WORK"
   }
   trap boot_cleanup EXIT
@@ -418,7 +427,7 @@ main() {
   ok "install.sh SHA-256 matches the release"
 
   # ---------- 4. setup code (new Mini) ----------
-  local CFG="$WORK/settings.env" BUILDING="" CODE_USED="not used" ASKED=""
+  local CFG="$WORK/settings.env" BUILDING="" ASKED=""
   : > "$CFG"; chmod 600 "$CFG"
   exec 3< "$TTY_IN"
   if [ "$MODE" = new ] && [ "$DRY" = 0 ]; then
@@ -445,6 +454,7 @@ main() {
       000) stop "could not reach $BOOT_API (check the internet connection, or ask the property's IT to allow it)" ;;
       *)   stop "setup code exchange failed (HTTP $code_http). The code may still be valid; tell Anna." ;;
     esac
+    CODE_USED="used"
     [ "$(plutil -type settings "$WORK/enroll.json" 2>/dev/null)" = dictionary ] || stop "the cloud's answer has no settings (tell Anna)"
     BUILDING="$(plutil -extract building_id raw -o - "$WORK/enroll.json" 2>/dev/null)" || BUILDING=""
     [[ "$BUILDING" =~ ^[a-z0-9][a-z0-9-]*$ ]] || stop "the cloud's answer has no valid building id (tell Anna)"
@@ -570,6 +580,8 @@ main() {
   if [ -z "$RELAY" ]; then
     info "preview relay: certificate for $host found; installing the relay for room $room"
     local KIT="$HOME/es-mini-agent-runtimes/relay-kit-$ES_BOOT_VERSION" ktar="$WORK/relay-kit-$ES_BOOT_VERSION.tar" e
+    # A dry run writes nothing in HOME: the kit is unpacked in the temp folder instead.
+    [ "$DRY" = 0 ] || KIT="$WORK/relay-kit-$ES_BOOT_VERSION"
     set +e
     (
       set -e
@@ -611,11 +623,13 @@ main() {
   case "$EXIT" in
     0) SUMMARY="${GRN}${BOLD}DONE${RST}: agent $RESULT; preview relay $RELAY" ;;
     1) SUMMARY="${RED}${BOLD}STOPPED${RST}: nothing was changed. Read the [error] line above, fix it, run the same line again."
+       [ "$CODE_USED" = "not used" ] || SUMMARY="${RED}${BOLD}STOPPED${RST}: the agent was not installed. Read the [error] line above, fix it, run the same line again."
        [ -z "$PREP_DID" ] || SUMMARY="${RED}${BOLD}STOPPED${RST}: the agent was not installed (what the prep installed stays). Read the [error] line above, fix it, run the same line again."
        [ "$CODE_USED" = "not used" ] || SUMMARY="$SUMMARY The setup code is used up: ask Anna for a new one first." ;;
     2) SUMMARY="${RED}${BOLD}INSTALL FAILED${RST}: agent $RESULT. Send Anna this whole window." ;;
     3) SUMMARY="${YLW}${BOLD}AGENT DONE, RELAY FAILED${RST}: the agent is fine ($RESULT). Send Anna this whole window." ;;
   esac
+  REPORTED=1
   cat <<EOF
 
 ===== ES MINI STARTER REPORT =====

@@ -15,7 +15,7 @@
 
 ## Never use `bench-1`
 
-**Never mint or redeem a setup code for `bench-1`.** Redeeming a code gives the building its own room key, and from that moment `api/record.js:758-780` and `:885-892` refuse the shared key for it (403 `room_key_required`). The live Mini in Charlotte uses the shared key, so it would stop taking commands until it was set up again.
+**Never mint or redeem a setup code for `bench-1`.** Redeeming a code gives the building its own room key, and from that moment `api/record.js:758-773` and `:885-892` refuse the shared key for it (403 `room_key_required`). The live Mini in Charlotte uses the shared key, so it would stop taking commands until it was set up again.
 
 ## Order
 

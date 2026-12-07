@@ -214,7 +214,7 @@ test('a bad answer from the cloud (bad key name, line break, building mismatch) 
 });
 
 test('install.sh failure modes map to exit codes and the settings file is still removed', SKIP, (t) => {
-  for (const [mode, code, re] of [['stopped', 1, /STOPPED: nothing was changed/], ['rolledback', 2, /agent: FAILED, ROLLED BACK/],
+  for (const [mode, code, re] of [['stopped', 1, /STOPPED: the agent was not installed\..*The setup code is used up/], ['rolledback', 2, /agent: FAILED, ROLLED BACK/],
     ['freshfail', 2, /agent: FAILED \(new Mini, nothing to roll back to\)/]]) {
     const sb = sandbox(t);
     sb.set('install-mode', mode);
@@ -373,3 +373,39 @@ test('install.sh exit 0 with output it does not recognise is still DONE (exit 0)
   assert.match(r.out, /agent: DONE \(exit 0\)/);
   assert.doesNotMatch(r.out, /INSTALL FAILED/);
 });
+
+test('after the cloud accepts the code, every stop says it is used up and none says nothing was changed', SKIP, (t) => {
+  const cases = [
+    ['an unexpected setting', (sb) => fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), enrollResponse({ NODE_OPTIONS: 'x' }))],
+    ['no settings', (sb) => fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), '{"building_id":"fsu-1"}')],
+    ['Ctrl-C at a room question', (sb) => sb.set('interrupt-at-password', '1')],
+    ['install.sh stops', (sb) => sb.set('install-mode', 'stopped')],
+  ];
+  for (const [name, arrange] of cases) {
+    const sb = sandbox(t);
+    arrange(sb);
+    const r = sb.run(['--code', CODE], '\n\n\n');
+    assert.notEqual(r.code, 0, `${name}: ${r.out}`);
+    assert.match(r.out, /The setup code is used up: ask Anna for a new one/, `${name}: ${r.out}`);
+    // install.sh's own "nothing was changed by this step" is about that step only.
+    assert.doesNotMatch(r.out, /STOPPED[^\n]{0,12}: nothing was changed\./, `${name}: ${r.out}`);
+    assert.deepEqual(sb.leftovers(), [], name);
+  }
+});
+
+test('--dry-run with a certificate waiting leaves HOME as it was: no relay kit is written or replaced', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1');
+  sb.cert('preview-bench1.evrybdystudios.com');
+  sb.set('install-mode', 'dry');
+  const kit = path.join(sb.home, 'es-mini-agent-runtimes', `relay-kit-${V}`);
+  fs.mkdirSync(kit, { recursive: true });
+  fs.writeFileSync(path.join(kit, 'installed-earlier'), 'keep');
+  const r = sb.run(['--dry-run']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.read('relay-env'), /^ARGS=--dry-run$/m);
+  assert.deepEqual(fs.readdirSync(kit), ['installed-earlier']);
+  assert.deepEqual(fs.readdirSync(path.dirname(kit)), [`relay-kit-${V}`]);
+  assert.deepEqual(sb.leftovers(), []);
+});
+

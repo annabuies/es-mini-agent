@@ -47,7 +47,7 @@ Then, on an install or update:
 |---|---|---|
 | `DONE` | the agent is installed (or already was); the relay line says what happened to the preview relay | send Anna the report |
 | `STOPPED: nothing was changed` | a check failed before anything was touched (busy room, bad code, no internet, password not accepted) | read the `[error]` line, fix it, run the same line again |
-| `STOPPED: the agent was not installed` | the prep installed something, then a check failed. If it also says the setup code is used up, get a new one | read the `[error]` line, fix it, run the same line again |
+| `STOPPED: the agent was not installed` | the prep installed something, or the cloud accepted the setup code, and then a check failed. If it also says the setup code is used up, get a new one | read the `[error]` line, fix it, run the same line again |
 | `STOPPED HERE` | new Mini: OBS still needs its own setup. The code was not used | do the three steps it prints, run the same line again |
 | `INSTALL FAILED` | the agent did not read back; it was put back on the old version automatically | send Anna the whole window |
 | `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |

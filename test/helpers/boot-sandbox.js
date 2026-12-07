@@ -101,6 +101,8 @@ esac
 
 const STTY = `#!/bin/bash
 echo "stty $*" >> "$FAKE_STATE/stty.log"
+# Ctrl-C at the first hidden question.
+if [ "$1" = -echo ] && [ -f "$FAKE_STATE/interrupt-at-password" ]; then kill -INT $PPID; fi
 `;
 
 // The Mac's own tools, all stubbed: no test may reach the real sudo, pmset or Homebrew.

@@ -94,7 +94,7 @@ Readback (expect the `bootstrap_sha256` from 4.1):
 ```
 curl -fsSL https://github.com/annabuies/es-mini-agent/releases/download/v2026.11.09-1/bootstrap.sh | shasum -a 256
 ```
-Rollback:
+Rollback (**if step 5 is live, roll back step 5 first**, or `/install/mini` points at a missing file):
 ```
 gh release delete-asset v2026.11.09-1 bootstrap.sh -R annabuies/es-mini-agent -y && gh release delete-asset v2026.11.09-1 relay-kit-2026.11.09-1.tar -R annabuies/es-mini-agent -y
 ```
@@ -138,12 +138,14 @@ Expect one row, `has_webhook` true. No row: stop.
 
 This mints a 5-minute code for `florence-1` and uses it at once from Anna's Mac. It prints only the HTTP status and the setting **names**, then tries the same code again, which must fail.
 ```
-C="$(sb os "select studios.mint_mini_enroll_code('florence-1','anna-probe', interval '5 minutes') as c" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)[0]["c"])')" && printf '{"code":"%s"}' "$C" | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- -o "$TMPDIR/enroll-probe.json" -w 'HTTP %{http_code}\n' https://api.evrybdystudios.com/api/mini-enroll && plutil -extract settings raw -o - "$TMPDIR/enroll-probe.json"; rm -f "$TMPDIR/enroll-probe.json"; printf '{"code":"%s"}' "$C" | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- -o /dev/null -w 'again HTTP %{http_code}\n' https://api.evrybdystudios.com/api/mini-enroll; unset C
+C="$(sb os "select studios.mint_mini_enroll_code('florence-1','anna-probe', interval '5 minutes') as c" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)[0]["c"])')" && printf '{"code":"%s"}' "$C" | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- -o "$TMPDIR/enroll-probe.json" -w 'HTTP %{http_code}\n' https://api.evrybdystudios.com/api/mini-enroll && plutil -extract settings raw -o - "$TMPDIR/enroll-probe.json" && printf '{"code":"%s"}' "$C" | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- -o /dev/null -w 'again HTTP %{http_code}\n' https://api.evrybdystudios.com/api/mini-enroll; rm -f "$TMPDIR/enroll-probe.json"; unset C
 ```
 Expect:
 - `HTTP 200`;
 - the names `BUILDING_ID`, `OBS_SOURCES`, `RECORD_CONTROL_KEY`, `S3_ACCESS_KEY_ID`, `S3_BUCKET`, `S3_REGION`, `S3_SECRET_ACCESS_KEY`, `UPLOAD_CONFIRMED_WEBHOOK_URL`;
 - `again HTTP 404`.
+
+The second try runs only after the first answer had settings, so it can never be the one that uses the code. No `again` line means the first try failed: stop.
 
 `HTTP 503` means a setting is missing; the Worker log event `mini_enroll` names it, and the code was **not** used.
 
@@ -214,6 +216,10 @@ The prep and `--check` are tested only with stand-ins for `brew`, Homebrew's ins
 - what real `route`, `networksetup` and `pmset` print on a Mini;
 - where the real plugin installers put `source-record.plugin` and `distroav.plugin`, and whether DistroAV also needs the NDI runtime;
 - the real OBS WebSocket answering on 4455;
-- the setup page's Copy button in Safari, and its time estimates.
+- the setup page's Copy button in Safari, and its time estimates;
+- Apple's Command Line Tools install under `NONINTERACTIVE`: with stdin `/dev/null` Homebrew skips its pop-up fallback, and if `softwareupdate` offers none it stops with "A usable Git is required";
+- whether the keep-alive's `sudo -n -v` finds the terminal's password ticket with its input and output on `/dev/null`;
+- whether ops alerts flag `florence-1` after worksheet step A while it has no Mini (es-crm was not read);
+- a broken, half-installed Homebrew: the starter only says that Node did not install.
 
 Known limits: Homebrew's installer is the one download the release does not pin. A code is used up as soon as the cloud answers, so a later stop (for example under 20 GB free) needs a new code. The starter has no downgrade guard: pin only a release that is not older than what the Minis run.
