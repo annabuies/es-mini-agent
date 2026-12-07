@@ -1,0 +1,98 @@
+'use strict';
+
+// docs/setup/index.html: every command on the page must be one bootstrap.sh itself documents,
+// at the one address the /install/mini route serves, and the page must carry nothing private.
+//
+// The route lives in another repo (ab-wiki, es-site-edge). Set ES_SITE_EDGE_SRC to its
+// src/index.js to check the page against the real route; without it that one test is skipped.
+//
+// What this cannot prove: how the page looks, that the Copy button works in Safari, or that
+// the iPad wording matches the app (those strings live in es-os-app).
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const { pathToFileURL } = require('node:url');
+
+const projectDir = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(projectDir, 'docs', 'setup', 'index.html'), 'utf8');
+const boot = fs.readFileSync(path.join(projectDir, 'bootstrap.sh'), 'utf8');
+const installer = fs.readFileSync(path.join(projectDir, 'install.sh'), 'utf8');
+
+const INSTALL_URL = 'https://evrybdystudios.com/install/mini';
+const unescape = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+const bare = html.replace(/data:image\/jpeg;base64,[A-Za-z0-9+/=]+/g, 'data:image/jpeg;base64,');
+const text = unescape(bare.replace(/<(style|script)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' '));
+
+const usage = boot.slice(boot.indexOf("cat <<'EOF'", boot.indexOf('boot_usage() {')), boot.indexOf('\nEOF\n'));
+const documented = usage.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('curl '));
+const blocks = [...html.matchAll(/<div class="copy"><code id="([^"]+)">([^<]*)<\/code><button type="button" data-copy="([^"]+)">Copy<\/button><\/div>/g)]
+  .map(([, id, code, target]) => ({ id, code: unescape(code), target }));
+
+test('every copy block is a command from bootstrap.sh\'s usage text, and all three are on the page', () => {
+  assert.equal(documented.length, 3, documented.join('\n'));
+  assert.ok(blocks.length >= 4);
+  assert.equal(blocks.length, (html.match(/<code/g) || []).length, 'a command outside a copy block');
+  assert.equal(blocks.length, (html.match(/data-copy="/g) || []).length);
+  assert.equal(new Set(blocks.map((b) => b.id)).size, blocks.length);
+  for (const b of blocks) {
+    assert.equal(b.target, b.id, 'the button copies its own block');
+    assert.ok(documented.includes(b.code), `not in bootstrap.sh usage: ${b.code}`);
+    assert.ok(b.code.startsWith(`curl -fsSL ${INSTALL_URL} | bash`), b.code);
+    assert.doesNotMatch(b.code, /sudo|--code\s+\S/, 'no sudo and no code written into a command');
+  }
+  for (const c of documented) assert.ok(blocks.some((b) => b.code === c), `missing from the page: ${c}`);
+});
+
+test('the paths use the right command: new Mini twice with --code, update with none', () => {
+  const section = (id) => html.slice(html.indexOf(`<h2 id="${id}"`), html.indexOf('<h2', html.indexOf(`<h2 id="${id}"`) + 4) + 1 || undefined);
+  const codes = (id) => blocks.filter((b) => section(id).includes(`id="${b.id}"`)).map((b) => b.code.replace(`curl -fsSL ${INSTALL_URL} | bash`, '').trim());
+  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --code', '-s -- --check']);
+  assert.deepEqual(codes('update'), ['']);
+  assert.deepEqual(codes('ipad'), []);
+});
+
+test('what the page says Robbie will see is what the scripts print', () => {
+  for (const said of ['What this Mac has', 'OBS NEEDS ITS OWN SETUP']) {
+    assert.ok(text.includes(said) && boot.includes(said), said);
+  }
+  for (const said of ['ES MINI INSTALL REPORT', 'Type yes and press Return', 'ALREADY INSTALLED (no change)']) {
+    assert.ok(text.includes(said) && installer.includes(said), said);
+  }
+  for (const link of ['https://github.com/exeldro/obs-source-record/releases/latest', 'https://github.com/DistroAV/DistroAV/releases/latest']) {
+    assert.ok(html.includes(`href="${link}"`) && boot.includes(link), link);
+  }
+});
+
+test('one static file: nothing is loaded from another site', () => {
+  assert.doesNotMatch(bare, /<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:|<iframe\b|\bfetch\(|XMLHttpRequest/i);
+  for (const [, src] of bare.matchAll(/\ssrc="([^"]*)"/g)) assert.match(src, /^data:image\/jpeg;base64,/);
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  new vm.Script(script); // parses
+});
+
+test('nothing private: no setup code, key, id, email or room name', () => {
+  assert.doesNotMatch(bare, /\b[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}\b/, 'looks like a setup code');
+  assert.doesNotMatch(bare, /esrk_|sk_live|AKIA[0-9A-Z]{8}|eyJ[A-Za-z0-9_-]{10}/);
+  assert.doesNotMatch(bare, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  assert.doesNotMatch(bare, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i);
+  assert.doesNotMatch(bare, /bench-1|florence|fsu-1|RECORD_CONTROL_KEY|supabase/i);
+});
+
+test('it speaks as one person and says the code rule', () => {
+  assert.doesNotMatch(text, /\b(we|we're|we'll|our|us)\b/i);
+  assert.match(text, /I never send a code in Slack/);
+  assert.match(text, /read it to you on the phone/);
+  assert.match(text, /I add the room in the cloud/);
+});
+
+const edge = process.env.ES_SITE_EDGE_SRC;
+test('the page\'s address is the one the /install/mini route answers', { skip: !edge && 'set ES_SITE_EDGE_SRC to es-site-edge/src/index.js' }, async () => {
+  const { INSTALL_MINI_PATH, INSTALL_MINI_REPO, installTarget } = await import(pathToFileURL(edge));
+  assert.equal(new URL(INSTALL_URL).pathname, INSTALL_MINI_PATH);
+  assert.ok(boot.includes(`BOOT_REPO_URL="${INSTALL_MINI_REPO}"`));
+  assert.equal(installTarget('v2026.11.09-1'), `${INSTALL_MINI_REPO}/releases/download/v2026.11.09-1/bootstrap.sh`);
+});
