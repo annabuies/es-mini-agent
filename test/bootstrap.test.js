@@ -1,0 +1,411 @@
+'use strict';
+
+// bootstrap.sh (the one-line starter) in a sandbox, run exactly the way
+// `curl -fsSL …/install/mini | bash -s -- …` runs it: the stamped script is piped into
+// /bin/bash (3.2 on macOS) on stdin. PATH shims for curl (serves the release assets and
+// the setup-code endpoint, and snapshots `ps` so we can prove nothing secret is on a
+// command line) and stty (records echo on/off). /dev/tty is replaced by a file of answers
+// through ES_BOOT_TTY, honoured only with ES_BOOT_TEST=1.
+//
+// install.sh and the relay installer are stubs here: bootstrap only wraps them (they have
+// their own suites, install-v2.test.js and install-preview-relay.test.js). The stubs record
+// their argv, env and the settings file so the hand-off can be checked.
+
+const assert = require('node:assert/strict');
+const { spawnSync, execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const {
+  projectDir, TEMPLATE, STAMP, SKIP, V, COMMIT, TAR_SHA, CODE, SECRETS, TYPED, sha, enrollResponse, sandbox, noSecrets,
+} = require('./helpers/boot-sandbox');
+
+test('bootstrap.sh and stamp-bootstrap.sh parse under /bin/bash 3.2', () => {
+  for (const f of [TEMPLATE, STAMP]) {
+    const r = spawnSync('/bin/bash', ['-n', f], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${f}: ${r.stderr}`);
+  }
+});
+
+test('everything runs from main(), called on the last line (a cut-off download runs nothing)', () => {
+  const s = fs.readFileSync(TEMPLATE, 'utf8').trimEnd().split('\n');
+  assert.equal(s[s.length - 1], 'main "$@"');
+  // Above main() only assignments, comments and function definitions.
+  const head = s.slice(0, s.findIndex((l) => l === 'main() {'));
+  for (const l of head) assert.match(l, /^(#.*|\s*|[A-Z_]+=.*|boot_usage\(\) \{|  cat <<'EOF'|EOF|\}|[^#].*)$/);
+  assert.ok(!head.some((l) => /^(curl|rm|mkdir|exec|cd) /.test(l)), 'no command runs before main');
+  // A half-delivered script: bash must run nothing (no curl call recorded).
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'es-boot-cut-'));
+  try {
+    fs.mkdirSync(path.join(root, 'bin'));
+    fs.writeFileSync(path.join(root, 'bin', 'curl'), `#!/bin/sh\ntouch "${root}/curl-called"\n`, { mode: 0o755 });
+    const full = fs.readFileSync(TEMPLATE, 'utf8');
+    const cut = full.slice(0, Math.floor(full.length * 0.6));
+    spawnSync('/bin/bash', ['-s'], { input: cut, env: { PATH: `${root}/bin:/usr/bin:/bin`, HOME: root, ES_BOOT_TEST: '1' } });
+    assert.ok(!fs.existsSync(path.join(root, 'curl-called')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an unstamped script refuses before downloading anything', SKIP, (t) => {
+  const sb = sandbox(t, { unstamped: true });
+  sb.existingMini();
+  const r = sb.run();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /not stamped with a release/);
+  assert.match(r.out, /STOPPED: nothing was changed/);
+  assert.ok(!sb.has('curl-argv'), 'no download');
+  assert.deepEqual(sb.leftovers(), []);
+});
+
+test('stamp-bootstrap.sh refuses bad values and replaces exactly the five lines', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'es-stamp-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const out = path.join(root, 'b.sh');
+  const bad = spawnSync('/bin/bash', [STAMP, TEMPLATE, out, V, COMMIT, TAR_SHA, 'abc; rm -rf /', 'none'], { encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+  assert.ok(!fs.existsSync(out));
+  const good = spawnSync('/bin/bash', [STAMP, TEMPLATE, out, V, COMMIT, TAR_SHA, TAR_SHA, 'none'], { encoding: 'utf8' });
+  assert.equal(good.status, 0, good.stderr);
+  const a = fs.readFileSync(TEMPLATE, 'utf8').split('\n');
+  const b = fs.readFileSync(out, 'utf8').split('\n');
+  assert.equal(a.length, b.length);
+  const changed = a.map((l, i) => (l === b[i] ? null : b[i])).filter(Boolean);
+  assert.deepEqual(changed, [
+    `ES_BOOT_VERSION="${V}"`, `ES_BOOT_COMMIT="${COMMIT}"`, `ES_BOOT_TAR_SHA256="${TAR_SHA}"`,
+    `ES_BOOT_INSTALLER_SHA256="${TAR_SHA}"`, 'ES_BOOT_RELAY_SHA256="none"',
+  ]);
+});
+
+test('a wrong install.sh hash stops before any code is used or anything is installed', SKIP, (t) => {
+  const sb = sandbox(t, { installerSha: 'f'.repeat(64) });
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /install\.sh SHA-256 MISMATCH/);
+  assert.ok(!sb.has('install-argv'), 'install.sh never ran');
+  assert.ok(!sb.has('enroll-body'), 'the code was never sent');
+  assert.deepEqual(sb.leftovers(), []);
+});
+
+test('new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone', SKIP, (t) => {
+  const sb = sandbox(t);
+  // code prompted (bare --code), then OBS password, PTZ user, PTZ password, strip: yes + 3
+  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\nyes\nhttp://192.168.1.40\nadmin\n${TYPED.stripPass}\n`;
+  const r = sb.run(['--code'], answers);
+  assert.equal(r.code, 0, r.out);
+  // the code went to the endpoint in the body, normalised, never on a command line
+  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}"}`);
+  assert.ok(!sb.read('curl-argv').includes(CODE));
+  // install.sh got the pinned release and --obs-launcher (fresh Mini), nothing else
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
+  const env = sb.read('install-env');
+  assert.match(env, new RegExp(`^V=${V.replace(/\./g, '\\.')}$`, 'm'));
+  assert.match(env, new RegExp(`^C=${COMMIT}$`, 'm'));
+  assert.match(env, new RegExp(`^T=${TAR_SHA}$`, 'm'));
+  assert.equal(sb.read('cfg-mode').trim(), '600');
+  const cfg = sb.read('cfg-content');
+  assert.ok(cfg.includes(`RECORD_CONTROL_KEY=${SECRETS.RECORD_CONTROL_KEY}\n`), 'special characters kept literally');
+  assert.ok(cfg.includes('BUILDING_ID=fsu-1\n'));
+  assert.ok(cfg.includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
+  assert.ok(cfg.includes(`PTZ_HTTP_USER=admin\nPTZ_HTTP_PASS=${TYPED.ptzPass}\n`));
+  assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`));
+  // install.sh's stdin is not the piped script
+  assert.equal(sb.read('install-stdin'), '');
+  // the settings file is gone, the whole temp folder too
+  const cfgPath = env.match(/^CFG=(.*)$/m)[1];
+  assert.ok(cfgPath.startsWith(sb.tmp) && !fs.existsSync(cfgPath));
+  assert.deepEqual(sb.leftovers(), []);
+  // nothing secret on stdout/stderr or on any command line while curl and install.sh ran
+  noSecrets(r.out, 'output');
+  noSecrets(sb.allPs(), 'ps snapshot');
+  assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD PTZ_HTTP_USER PTZ_HTTP_PASS POWER_STRIP_URL POWER_STRIP_USER POWER_STRIP_PASS/);
+  assert.match(r.out, /setup code: used for building fsu-1/);
+  assert.match(r.out, /agent: SUCCESS/);
+  assert.match(r.out, /preview relay: skipped \(no certificate yet\)/);
+});
+
+test('hidden input: echo is off for every password and back on after; plain answers are not hidden', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\nadmin\n${TYPED.ptzPass}\n\n`);
+  assert.equal(r.code, 0, r.out);
+  // OBS password, PTZ password: two hidden reads, each restored
+  assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo', 'stty -echo', 'stty echo']);
+  noSecrets(r.out, 'output');
+});
+
+test('empty answers leave optional keys out; the power strip is skipped by default', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code', CODE], '\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  const keys = sb.read('cfg-content').trim().split('\n').map((l) => l.split('=')[0]);
+  assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_RECORD_DIR', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
+    'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
+  assert.match(r.out, /room values typed \(names only\): none/);
+  // PTZ password is only asked when a PTZ user was given: only the OBS read was hidden
+  assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo']);
+});
+
+test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'already');
+  const r = sb.run([], 'should-not-be-read\n');
+  assert.equal(r.code, 0, r.out);
+  assert.ok(!sb.has('enroll-body'));
+  assert.ok(!sb.has('stty.log'), 'nothing asked');
+  assert.equal(sb.read('install-argv').trim(), '');
+  assert.match(sb.read('install-env'), /^CFG=$/m);
+  assert.match(r.out, /mode: update/);
+  assert.match(r.out, /agent: ALREADY INSTALLED/);
+  assert.deepEqual(sb.leftovers(), []);
+});
+
+test('a code on a Mini that is already set up is refused before it is sent', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /already set up/);
+  assert.ok(!sb.has('curl-argv'));
+});
+
+test('a new Mini without a code stops and says how to get one', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run([]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /needs a setup code/);
+  assert.ok(!sb.has('curl-argv'));
+});
+
+test('setup code answers: 404, 429, 503, network error each stop with nothing installed', SKIP, (t) => {
+  for (const [status, msg] of [['404', /not valid: wrong, already used, or expired/], ['429', /too many tries/],
+    ['503', /code was NOT used/], ['000', /could not reach/], ['500', /HTTP 500\)\. The code may still be valid/]]) {
+    const sb = sandbox(t);
+    sb.set('enroll-status', status);
+    if (status !== '200') fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), '{"error":"x"}');
+    const r = sb.run(['--code', CODE]);
+    assert.equal(r.code, 1, `${status}: ${r.out}`);
+    assert.match(r.out, msg, status);
+    assert.ok(!sb.has('install-argv'), `${status}: install.sh never ran`);
+    assert.deepEqual(sb.leftovers(), [], status);
+  }
+});
+
+test('a malformed code is refused without calling the endpoint', SKIP, (t) => {
+  const sb = sandbox(t);
+  for (const bad of ['K7QP-4M2', 'K0QP-4M2X', 'K7QP-4M2X-1', 'k7qp"4m2x']) {
+    const r = sb.run(['--code', bad]);
+    assert.equal(r.code, 1, bad);
+    assert.match(r.out, /does not look like a setup code/, bad);
+  }
+  assert.ok(!sb.has('enroll-body'));
+});
+
+test('a bad answer from the cloud (bad key name, line break, building mismatch) stops before install', SKIP, (t) => {
+  for (const extra of [{ 'bad.key': 'x' }, { OBS_SOURCES: 'a\nEVIL=1' }, { BUILDING_ID: 'other-1' }, { RECORD_CONTROL_KEY: '' },
+    { NODE_OPTIONS: '--require /tmp/evil.js' }, { PATH: '/tmp' }]) {
+    const sb = sandbox(t);
+    fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), enrollResponse(extra));
+    const r = sb.run(['--code', CODE], '\n\n\n');
+    assert.equal(r.code, 1, `${JSON.stringify(extra)}: ${r.out}`);
+    assert.ok(!sb.has('install-argv'), JSON.stringify(extra));
+    assert.deepEqual(sb.leftovers(), []);
+  }
+});
+
+test('install.sh failure modes map to exit codes and the settings file is still removed', SKIP, (t) => {
+  for (const [mode, code, re] of [['stopped', 1, /STOPPED: the agent was not installed\..*The setup code is used up/], ['rolledback', 2, /agent: FAILED, ROLLED BACK/],
+    ['freshfail', 2, /agent: FAILED \(new Mini, nothing to roll back to\)/]]) {
+    const sb = sandbox(t);
+    sb.set('install-mode', mode);
+    sb.cert();
+    const r = sb.run(['--code', CODE], '\n\n\n');
+    assert.equal(r.code, code, `${mode}: ${r.out}`);
+    assert.match(r.out, re, mode);
+    assert.ok(sb.has('cfg-content'), mode);
+    const cfgPath = sb.read('install-env').match(/^CFG=(.*)$/m)[1];
+    assert.ok(!fs.existsSync(cfgPath), `${mode}: settings file removed`);
+    assert.deepEqual(sb.leftovers(), [], mode);
+    // a failed agent install never goes on to the relay
+    assert.ok(!sb.has('relay-env'), mode);
+    noSecrets(r.out, mode);
+  }
+});
+
+test('--dry-run on a new Mini uses no code and passes --dry-run with placeholders only', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.set('install-mode', 'dry');
+  const r = sb.run(['--dry-run', '--code', CODE]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(!sb.has('enroll-body'), 'no code used');
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--dry-run', '--obs-launcher']);
+  assert.equal(sb.read('cfg-content'), 'BUILDING_ID=dry-run\nRECORD_CONTROL_KEY=dry-run-placeholder\n');
+  assert.match(r.out, /agent: DRY RUN/);
+});
+
+test('--rollback passes through (with a folder) and skips the relay', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.cert();
+  sb.set('install-mode', 'rollback');
+  const r = sb.run(['--rollback', '/Users/x/es-backups/mini-1']);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--rollback', '/Users/x/es-backups/mini-1']);
+  assert.match(r.out, /preview relay: skipped \(rollback\)/);
+  assert.ok(!sb.has('relay-env'));
+});
+
+test('relay: certificate waiting -> relay kit verified, extracted outside the temp folder, run with host + room', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.cert('preview-fsu1.evrybdystudios.com');
+  const r = sb.run(['--code', CODE], '\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  const env = sb.read('relay-env');
+  assert.match(env, /^HOST=preview-fsu1\.evrybdystudios\.com$/m);
+  assert.match(env, /^ROOM=fsu-1$/m);
+  const kit = path.join(sb.home, 'es-mini-agent-runtimes', `relay-kit-${V}`);
+  assert.match(env, new RegExp(`^SRC=${kit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/relay$`, 'm'));
+  assert.ok(fs.existsSync(path.join(kit, 'scripts', 'install-preview-relay.sh')), 'kit kept for the undo line');
+  assert.match(r.out, /preview relay: SUCCESS \(preview-fsu1\.evrybdystudios\.com, room fsu-1\)/);
+});
+
+test('relay on an update takes the room from the plist BUILDING_ID', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1');
+  sb.cert('preview-bench1.evrybdystudios.com');
+  sb.set('install-mode', 'already');
+  const r = sb.run();
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.read('relay-env'), /^ROOM=bench-1$/m);
+});
+
+test('relay failure is reported (exit 3) and does not roll back the agent', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.cert();
+  sb.set('relay-fail', '1');
+  const r = sb.run(['--code', CODE], '\n\n\n');
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /agent: SUCCESS/);
+  assert.match(r.out, /preview relay: FAILED \(the agent is not affected/);
+  assert.match(r.out, /AGENT DONE, RELAY FAILED/);
+  // install.sh ran once (no rollback call)
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
+});
+
+test('relay kit with a wrong hash or an extra file is refused (exit 3), agent untouched', SKIP, (t) => {
+  for (const opts of [{ relaySha: 'e'.repeat(64) }, { extraKitEntry: true, relaySha: undefined }]) {
+    const sb = sandbox(t, opts);
+    sb.existingMini();
+    sb.cert();
+    sb.set('install-mode', 'already');
+    const r = sb.run();
+    assert.equal(r.code, 3, r.out);
+    assert.match(r.out, /SHA-256 mismatch|unexpected entry in the relay kit/);
+    assert.ok(!sb.has('relay-env'), 'relay installer never ran');
+  }
+});
+
+test('relay is skipped with --no-relay, with two certificates, or when the release has no kit', SKIP, (t) => {
+  let sb = sandbox(t);
+  sb.cert();
+  let r = sb.run(['--no-relay', '--code', CODE], '\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /preview relay: skipped \(--no-relay\)/);
+  sb = sandbox(t);
+  sb.cert('a.evrybdystudios.com'); sb.cert('b.evrybdystudios.com');
+  r = sb.run(['--code', CODE], '\n\n\n');
+  assert.match(r.out, /more than one certificate/);
+  sb = sandbox(t, { relaySha: 'none' });
+  sb.cert();
+  r = sb.run(['--code', CODE], '\n\n\n');
+  assert.match(r.out, /this release has no relay kit/);
+  assert.ok(!sb.has('relay-env'));
+});
+
+test('no terminal to answer in: stops before downloading', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  const r = sb.run([], '', { noTty: true });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /no terminal to answer in/);
+  assert.ok(!sb.has('curl-argv'));
+});
+
+test('test hooks are honoured only with ES_BOOT_TEST=1', () => {
+  const s = fs.readFileSync(TEMPLATE, 'utf8').split('\n');
+  const guard = s.findIndex((l) => l.includes('if [ "${ES_BOOT_TEST:-}" = "1" ]; then'));
+  assert.ok(guard > 0);
+  for (const hook of ['ES_BOOT_TTY', 'ES_BOOT_API']) {
+    const uses = s.map((l, i) => (l.includes(hook) && !l.trim().startsWith('#') ? i : -1)).filter((i) => i >= 0);
+    assert.ok(uses.length > 0 && uses.every((i) => i > guard && i < guard + 5), `${hook} only inside the guard`);
+  }
+});
+
+test('bootstrap.sh is not in modules.txt (a non-.js entry makes self-update reject the whole update)', () => {
+  const mods = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+  assert.ok(!mods.includes('bootstrap.sh'));
+  assert.ok(mods.every((m) => m.endsWith('.js')), 'every module is a .js file');
+});
+
+test('OBS_RECORD_DIR: Return keeps the documented default ~/es-mini-recordings; a typed folder wins', SKIP, (t) => {
+  let sb = sandbox(t);
+  // OBS dir (Return), OBS password (skip), PTZ user (skip), strip (skip)
+  let r = sb.run(['--code', CODE], '\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes(`OBS_RECORD_DIR=${sb.home}/es-mini-recordings\n`), sb.read('cfg-content'));
+  sb = sandbox(t);
+  r = sb.run(['--code', CODE], '/Volumes/Rec/obs\n\n\n\n');
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes('OBS_RECORD_DIR=/Volumes/Rec/obs\n'));
+  assert.match(r.out, /room values typed \(names only\): OBS_RECORD_DIR/);
+});
+
+test('install.sh exit 0 with output it does not recognise is still DONE (exit 0), never INSTALL FAILED', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'quiet');
+  // the stub exits 9 for unknown modes: make a quiet success instead
+  const inst = path.join(sb.state, 'served-install.sh');
+  fs.writeFileSync(inst, fs.readFileSync(inst, 'utf8').replace('exit 9', 'echo "something new"; exit 0'));
+  execFileSync('/bin/bash', [STAMP, TEMPLATE, sb.boot, V, COMMIT, TAR_SHA, sha(inst), 'none']);
+  const r = sb.run();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /agent: DONE \(exit 0\)/);
+  assert.doesNotMatch(r.out, /INSTALL FAILED/);
+});
+
+test('after the cloud accepts the code, every stop says it is used up and none says nothing was changed', SKIP, (t) => {
+  const cases = [
+    ['an unexpected setting', (sb) => fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), enrollResponse({ NODE_OPTIONS: 'x' }))],
+    ['no settings', (sb) => fs.writeFileSync(path.join(sb.state, 'enroll-response.json'), '{"building_id":"fsu-1"}')],
+    ['Ctrl-C at a room question', (sb) => sb.set('interrupt-at-password', '1')],
+    ['install.sh stops', (sb) => sb.set('install-mode', 'stopped')],
+  ];
+  for (const [name, arrange] of cases) {
+    const sb = sandbox(t);
+    arrange(sb);
+    const r = sb.run(['--code', CODE], '\n\n\n');
+    assert.notEqual(r.code, 0, `${name}: ${r.out}`);
+    assert.match(r.out, /The setup code is used up: ask Anna for a new one/, `${name}: ${r.out}`);
+    // install.sh's own "nothing was changed by this step" is about that step only.
+    assert.doesNotMatch(r.out, /STOPPED[^\n]{0,12}: nothing was changed\./, `${name}: ${r.out}`);
+    assert.deepEqual(sb.leftovers(), [], name);
+  }
+});
+
+test('--dry-run with a certificate waiting leaves HOME as it was: no relay kit is written or replaced', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-1');
+  sb.cert('preview-bench1.evrybdystudios.com');
+  sb.set('install-mode', 'dry');
+  const kit = path.join(sb.home, 'es-mini-agent-runtimes', `relay-kit-${V}`);
+  fs.mkdirSync(kit, { recursive: true });
+  fs.writeFileSync(path.join(kit, 'installed-earlier'), 'keep');
+  const r = sb.run(['--dry-run']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(sb.read('relay-env'), /^ARGS=--dry-run$/m);
+  assert.deepEqual(fs.readdirSync(kit), ['installed-earlier']);
+  assert.deepEqual(fs.readdirSync(path.dirname(kit)), [`relay-kit-${V}`]);
+  assert.deepEqual(sb.leftovers(), []);
+});
+

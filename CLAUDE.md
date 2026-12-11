@@ -1,6 +1,6 @@
 # es-mini-agent: rules for any AI assistant working here
 
-This agent runs unattended on the EVRYBDY Studios Mac Mini (bench-1). People install and update a Mini with the **pinned installer from a release** (`install.sh` v2, [docs/INSTALL.md](docs/INSTALL.md)): it verifies the release hashes and installs one commit. **`main` is only what the `update` op would pull** (the `*.js` files in `modules.txt`), and `update` is never queued. Treat `main` as live anyway: an `update` would install it.
+This agent runs unattended on the EVRYBDY Studios Mac Mini (bench-1). People install and update a Mini with **one line** (`curl -fsSL https://evrybdystudios.com/install/mini | bash`, the release's stamped `bootstrap.sh`), which runs the **pinned installer from a release** (`install.sh` v2, [docs/INSTALL.md](docs/INSTALL.md)): it verifies the release hashes and installs one commit. `bootstrap.sh` is a release asset, never a module: keep it out of `modules.txt`. **`main` is only what the `update` op would pull** (the `*.js` files in `modules.txt`), and `update` is never queued. Treat `main` as live anyway: an `update` would install it.
 
 ## How changes land
 1. Never push to `main`, merge a PR, or force-push. `main` is protected.
