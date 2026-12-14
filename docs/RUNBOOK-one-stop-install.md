@@ -214,7 +214,7 @@ The prep and `--check` are tested only with stand-ins for `brew`, Homebrew's ins
 - the real `brew` and cask installs, their prompts and how long they take;
 - the password prompt in a real Terminal under `curl | bash`;
 - what real `route`, `networksetup` and `pmset` print on a Mini;
-- where the real plugin installers put `source-record.plugin` and `distroav.plugin`, and whether DistroAV also needs the NDI runtime;
+- where the real plugin installers put `source-record.plugin` and `distroav.plugin`. (Answered 2026-12-14 on florence-1: DistroAV also needs the NDI runtime; OBS showed "NDI Library not loaded, need 6.3.0+". The starter now reports it as missing when `libndi.dylib` is not in `NDI_RUNTIME_DIR_V6`, `/usr/lib`, `/usr/lib64` or `/usr/local/lib`, the folders DistroAV loads it from. It checks the file is there, not its version: OBS still says when the runtime is too old.)
 - the real OBS WebSocket answering on 4455;
 - the setup page's Copy button in Safari, and its time estimates;
 - Apple's Command Line Tools install under `NONINTERACTIVE`: with stdin `/dev/null` Homebrew skips its pop-up fallback, and if `softwareupdate` offers none it stops with "A usable Git is required";

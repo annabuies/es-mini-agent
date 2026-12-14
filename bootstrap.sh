@@ -89,7 +89,7 @@ EOF
 }
 
 # ---------- what a Mini needs (these only read) ----------
-# BOOT_TOOL_DIRS, BOOT_OBS_APP and BOOT_SYS_PLUGINS are set by main().
+# BOOT_TOOL_DIRS, BOOT_OBS_APP, BOOT_SYS_PLUGINS and BOOT_NDI_DIRS are set by main().
 boot_find_tool() {   # <name>: PATH first, then where Homebrew puts tools (not on PATH yet on a new Mac)
   local c d
   c="$(command -v "$1" 2>/dev/null || true)"
@@ -119,6 +119,14 @@ boot_find_node() {   # same order as install.sh: Homebrew's node first, then PAT
 
 boot_obs_plugin() {  # <name>: the two places install.sh looks
   [ -e "$HOME/Library/Application Support/obs-studio/plugins/$1.plugin" ] || [ -e "$BOOT_SYS_PLUGINS/$1.plugin" ]
+}
+
+boot_ndi_runtime() {  # DistroAV loads libndi.dylib from NDI_RUNTIME_DIR_V6, /usr/lib, /usr/lib64 or /usr/local/lib
+  local d
+  for d in ${NDI_RUNTIME_DIR_V6:+"$NDI_RUNTIME_DIR_V6"} "${BOOT_NDI_DIRS[@]}"; do
+    [ -f "$d/libndi.dylib" ] && return 0
+  done
+  return 1
 }
 
 boot_autorestart_on() {
@@ -162,6 +170,9 @@ boot_checklist() {
   else boot_need missing "OBS plugin Source Record"; NEED_OBS=1; fi
   if boot_obs_plugin distroav; then boot_need ok "OBS plugin DistroAV"
   else boot_need missing "OBS plugin DistroAV"; NEED_OBS=1; fi
+  # Found is not the version check: OBS says so itself when the runtime is too old for DistroAV.
+  if boot_ndi_runtime; then boot_need ok "NDI runtime (libndi.dylib)"
+  else boot_need missing "NDI runtime (DistroAV needs it to see the cameras)"; NEED_OBS=1; fi
   if nc -z 127.0.0.1 4455 </dev/null >/dev/null 2>&1; then boot_need ok "OBS WebSocket on port 4455"
   else boot_need missing "OBS WebSocket on port 4455 (OBS must be open with it switched on)"; NEED_OBS=1; fi
 
@@ -249,9 +260,11 @@ boot_sudo_done() {
 boot_obs_steps() {
   cat <<'EOF'
 ===== OBS NEEDS ITS OWN SETUP (by hand, on this Mini) =====
-1. Plugins. Download and open the two macOS .pkg files, then quit OBS and open it again:
+1. Plugins. Download and open the two macOS .pkg files and the NDI runtime, then quit
+   OBS and open it again:
      https://github.com/exeldro/obs-source-record/releases/latest
      https://github.com/DistroAV/DistroAV/releases/latest
+     https://distroav.org/ndi/redist-macos   (NDI runtime: DistroAV needs it)
 2. WebSocket. In OBS: Tools > WebSocket Server Settings. Tick "Enable WebSocket server",
    port 4455, tick "Enable Authentication", set a password, save it in the password
    manager, press OK. Leave OBS open.
@@ -282,6 +295,7 @@ main() {
   local TTY_IN=/dev/tty SKIP_ARCH=0
   local BOOT_TOOL_DIRS=(/opt/homebrew/bin /usr/local/bin)
   local BOOT_OBS_APP="/Applications/OBS.app" BOOT_SYS_PLUGINS="/Library/Application Support/obs-studio/plugins"
+  local BOOT_NDI_DIRS=(/usr/lib /usr/lib64 /usr/local/lib)
   if [ "${ES_BOOT_TEST:-}" = "1" ]; then
     TTY_IN="${ES_BOOT_TTY:-/dev/tty}"
     BOOT_API="${ES_BOOT_API:-$BOOT_API}"
@@ -290,6 +304,7 @@ main() {
     BOOT_TOOL_DIRS=("${ES_BOOT_TOOL_DIR:-$HOME/es-boot-no-tools}")
     BOOT_OBS_APP="${ES_BOOT_OBS_APP:-$HOME/Applications/OBS.app}"
     BOOT_SYS_PLUGINS="${ES_BOOT_SYS_PLUGINS:-$HOME/es-boot-no-plugins}"
+    BOOT_NDI_DIRS=("${ES_BOOT_NDI_DIR:-$HOME/es-boot-no-ndi}")
   fi
 
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0

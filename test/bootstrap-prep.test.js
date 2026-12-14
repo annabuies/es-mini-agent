@@ -38,7 +38,7 @@ test('a fresh Mini: one password, installs what is missing, then stops at OBS\'s
   assert.ok(sb.calls().includes('pmset -a autorestart 1 sudo=1'));
   for (const what of ['macOS 15\\.5', 'network: wired', 'Homebrew', 'Node v22\\.11\\.0', 'ffmpeg', 'OBS app',
     'starts again after a power cut', 'reach GitHub', 'reach api\\.evrybdystudios\\.com']) line(r.out, 'ok', what);
-  for (const what of ['OBS plugin Source Record', 'OBS plugin DistroAV', 'OBS WebSocket on port 4455']) line(r.out, 'missing', what);
+  for (const what of ['OBS plugin Source Record', 'OBS plugin DistroAV', 'NDI runtime', 'OBS WebSocket on port 4455']) line(r.out, 'missing', what);
   assert.match(r.out, /OBS NEEDS ITS OWN SETUP/);
   assert.match(r.out, /1\. Plugins\.[\s\S]*2\. WebSocket\.[\s\S]*3\. Cameras\.[\s\S]*Then run the line again\./);
   assert.match(r.out, /the agent is not installed yet and the setup code was not used/);
@@ -178,7 +178,7 @@ test('--check prints the same list and changes nothing (no terminal, no password
   const r = sb.run(['--check'], '', { noTty: true });
   assert.equal(r.code, 1, r.out);
   for (const what of ['Homebrew', 'Node 22 or newer', 'ffmpeg', 'OBS app', 'OBS plugin Source Record', 'OBS plugin DistroAV',
-    'OBS WebSocket on port 4455', 'starts again after a power cut']) line(r.out, 'missing', what);
+    'NDI runtime', 'OBS WebSocket on port 4455', 'starts again after a power cut']) line(r.out, 'missing', what);
   assert.match(r.out, /CHECK: something is missing \(see above\)\. Nothing was changed\./);
   assert.deepEqual(sudoCalls(sb), []);
   assert.deepEqual(installs(sb), []);
@@ -199,6 +199,33 @@ test('--check on a prepared Mini: exit 0, also when the agent is already there',
   assert.match(r.out, /CHECK: nothing is missing\. Nothing was changed\./);
   line(r.out, 'warn', 'network: on Wi-Fi');
   assert.deepEqual(installs(sb), []);
+});
+
+test('--check: DistroAV installed but no NDI runtime is missing, not ok (OBS: "NDI Library not loaded")', SKIP, (t) => {
+  const sb = sandbox(t);
+  fs.rmSync(path.join(sb.ndiDir, 'libndi.dylib'));
+  const r = sb.run(['--check']);
+  assert.equal(r.code, 1, r.out);
+  line(r.out, 'ok', 'OBS plugin DistroAV');
+  line(r.out, 'missing', 'NDI runtime \\(DistroAV needs it to see the cameras\\)');
+  assert.match(r.out, /CHECK: something is missing/);
+  // found through DistroAV's own override folder too
+  const alt = path.join(sb.root, 'ndi-v6');
+  fs.mkdirSync(alt); fs.writeFileSync(path.join(alt, 'libndi.dylib'), '');
+  const r2 = sb.run(['--check'], '', { env: { NDI_RUNTIME_DIR_V6: alt } });
+  assert.equal(r2.code, 0, r2.out);
+  line(r2.out, 'ok', 'NDI runtime \\(libndi\\.dylib\\)');
+});
+
+test('a new Mini without the NDI runtime stops at OBS\'s own setup with the runtime link, code unused', SKIP, (t) => {
+  const sb = sandbox(t);
+  fs.rmSync(path.join(sb.ndiDir, 'libndi.dylib'));
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 4, r.out);
+  line(r.out, 'missing', 'NDI runtime');
+  assert.match(r.out, /https:\/\/distroav\.org\/ndi\/redist-macos/);
+  assert.ok(!sb.has('enroll-body'));
+  assert.ok(!sb.has('install-argv'));
 });
 
 test('--check refuses --code and --rollback without using them', SKIP, (t) => {
