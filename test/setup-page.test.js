@@ -84,6 +84,21 @@ test('the text copied for Claude keeps the code and password rules, and says who
   }
 });
 
+test('the Claude text is built with the rules, every step and the step you are on', () => {
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const from = script.indexOf('  function prompt(');
+  const source = script.slice(from, script.indexOf('\n  }\n', from) + 4);
+  const list = ['First', 'Second'].map((title) => ({ title, querySelector: () => ({ title }) }));
+  const context = vm.createContext({ names: { mini: 'Mac mini' }, steps: () => list, flat: (el) => el.title, text: (el) => `body of ${el.title}` });
+  const [fresh, midway] = vm.runInContext(`${source}\n[prompt(null), prompt({ flow: 'mini', at: 2 })]`, context);
+  for (const said of ['Never ask me for a setup code', 'Start with step 1.', '## Step 1 of 2: First\nbody of First', '## Step 2 of 2: Second\nbody of Second']) {
+    assert.ok(fresh.includes(said), said);
+  }
+  assert.ok(midway.includes('I am on step 2 of 2 (Second)'));
+  assert.match(script, /getElementById\('ask-text'\)\.value = prompt\(r\)/, 'the box is filled from it');
+  assert.match(script, /writeText\(box\.value\)/, 'and the button copies the box');
+});
+
 test('one static file: nothing is loaded from another site', () => {
   assert.doesNotMatch(bare, /<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:|<iframe\b|\bfetch\(|XMLHttpRequest/i);
   for (const [, src] of bare.matchAll(/\ssrc="([^"]*)"/g)) assert.match(src, /^data:image\/jpeg;base64,/);

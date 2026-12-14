@@ -103,7 +103,7 @@ gh release delete-asset v2026.11.09-1 bootstrap.sh -R annabuies/es-mini-agent -y
 
 Only after step 4, so the address never points at a missing file.
 
-5.1 The wiki PR. `origin/main` was merged into the branch on 12-11. First boot the Worker on this Mac: Node tests accept code that a Worker refuses to start (found 12-14). In `Clients/ES/cloudflare/es-site-edge` run `wrangler dev --local --config wrangler.jsonc --port 8799`, then `curl -sI http://127.0.0.1:8799/install/mini` must show `302`. Then:
+5.1 The wiki PR. `origin/main` was merged into the branch on 12-11. First boot the Worker on this Mac: Node tests accept code that a Worker refuses to start (found 12-14). In `Clients/ES/cloudflare/es-site-edge` run `npx -y wrangler dev --local --config wrangler.jsonc --port 8799`. In a second window, `curl -sI http://127.0.0.1:8799/install/mini` must show `302`. Then:
 ```
 cd ~/code/_worktrees/es-b62/wiki-install && git push -u origin claude/es-install-url-20261109 && gh pr create --base main --head claude/es-install-url-20261109 --title "es-site-edge /install/mini pinned to v2026.11.09-1 (not deployed)" --body "Exact-match 302 to the pinned release's bootstrap.sh. See es-mini-agent docs/RUNBOOK-one-stop-install.md step 5."
 ```
