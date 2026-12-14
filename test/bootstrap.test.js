@@ -145,6 +145,52 @@ test('empty answers leave optional keys out; the power strip is skipped by defau
   assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo']);
 });
 
+function writeObsWs(sb, obj) {
+  const dir = path.join(sb.home, 'Library', 'Application Support', 'obs-studio', 'plugin_config', 'obs-websocket');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(obj));
+}
+
+test('OBS has a WebSocket password: it is read from OBS, never asked, never shown', SKIP, (t) => {
+  const sb = sandbox(t);
+  writeObsWs(sb, { first_load: false, server_enabled: true, server_port: 4455, alerts_enabled: false,
+    auth_required: true, server_password: TYPED.obs });
+  // the code is typed (bare --code) so the ps check below proves no command line carries it;
+  // then OBS folder, PTZ user (none), strip (skip): no OBS password line
+  const r = sb.run(['--code'], `${CODE}\n\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
+  assert.doesNotMatch(r.out, /OBS WebSocket password \(OBS > Tools/);
+  assert.match(r.out, /OBS WebSocket password: read from OBS on this Mini \(not shown, nothing to type\)/);
+  assert.match(r.out, /room values typed \(names only\): none\nread from OBS \(names only\): OBS_WS_PASSWORD/);
+  assert.ok(!sb.has('stty.log') || sb.read('stty.log').trim() === '', 'nothing hidden was asked');
+  assert.ok(!r.out.includes(TYPED.obs), 'password not on screen');
+  noSecrets(r.out, 'output');
+  noSecrets(sb.allPs(), 'ps snapshot');
+});
+
+test('OBS authentication off, or no password: the starter asks as before', SKIP, (t) => {
+  for (const obj of [{ auth_required: false, server_password: TYPED.obs }, { auth_required: true, server_password: '' }]) {
+    const sb = sandbox(t);
+    writeObsWs(sb, obj);
+    const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\n`);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /OBS WebSocket password \(OBS > Tools/);
+    assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD\n/);
+    assert.doesNotMatch(r.out, /read from OBS/);
+  }
+});
+
+test('plain-word prompts: setup code says Slack, camera login says what it is, no bench Form 4', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code'], `${CODE}\n\n${TYPED.obs}\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Setup code from Anna \(XXXX-XXXX\)\. Message her on Slack, then paste it here:/);
+  assert.match(r.out, /Camera web login: the user name you type to open a camera's settings page in a browser/);
+  assert.match(r.out, /Power strip: only if Anna set one up with you/);
+  assert.doesNotMatch(r.out, /Form 4/);
+});
+
 test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();

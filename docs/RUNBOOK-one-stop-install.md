@@ -194,7 +194,7 @@ Watch for, and write down:
 
 Robbie then does the three OBS steps ([setup/index.html](setup/index.html)). Note where the two plugins landed if the list still says `missing`.
 
-8.2 Mint the code right before the second run, and read it out by phone:
+8.2 Mint the code right before the second run, and send it to Robbie in a Slack direct message (it works once, for 1 hour):
 ```
 sb os "select studios.mint_mini_enroll_code('florence-1', 'anna', interval '1 hour')"
 ```

@@ -262,6 +262,19 @@ Then run the line again.
 EOF
 }
 
+# OBS keeps its WebSocket settings in this file (obs-websocket 5.1+, Config.cpp: config.json in
+# the plugin's config folder). When authentication is on and a password is set, the starter
+# uses it, so nobody types or reads out a long password. Prints nothing otherwise.
+boot_obs_ws_password() {
+  local f="$HOME/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json" auth pw
+  [ -f "$f" ] || return 0
+  auth="$(plutil -extract auth_required raw -o - "$f" 2>/dev/null)" || return 0
+  case "$auth" in true|1) ;; *) return 0 ;; esac
+  pw="$(plutil -extract server_password raw -o - "$f" 2>/dev/null)" || return 0
+  case "$pw" in *$'\n'*|*$'\r'*) return 0 ;; esac
+  printf '%s' "$pw"
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -411,6 +424,7 @@ main() {
       if [ "$NEED_OBS" = 1 ]; then
         boot_obs_steps
         printf '%sSTOPPED HERE%s: the agent is not installed yet and the setup code was not used.\n' "$YLW$BOLD" "$RST"
+        printf '%sNEXT%s: do steps 1 to 3 above, then run the same line again. When it asks for the setup code, message Anna on Slack.\n' "$BOLD" "$RST"
         exit 4
       fi
     fi
@@ -427,12 +441,12 @@ main() {
   ok "install.sh SHA-256 matches the release"
 
   # ---------- 4. setup code (new Mini) ----------
-  local CFG="$WORK/settings.env" BUILDING="" ASKED=""
+  local CFG="$WORK/settings.env" BUILDING="" ASKED="" OBS_PW_READ=0
   : > "$CFG"; chmod 600 "$CFG"
   exec 3< "$TTY_IN"
   if [ "$MODE" = new ] && [ "$DRY" = 0 ]; then
     if [ -z "$CODE" ]; then
-      printf '%sSetup code from Anna (XXXX-XXXX): %s' "$BOLD" "$RST" >&2
+      printf '%sSetup code from Anna (XXXX-XXXX). Message her on Slack, then paste it here: %s' "$BOLD" "$RST" >&2
       IFS= read -r CODE <&3 || true
       printf '\n' >&2
       CODE="$(boot_code_norm "$CODE")"
@@ -497,11 +511,20 @@ main() {
     printf '\n%sRoom settings.%s They stay on this Mini. Typing is hidden for passwords. Press Return to skip one.\n' "$BOLD" "$RST" >&2
     # Where OBS Source Record writes its per-camera folders (SETUP-MAC-MINI.md); not secret.
     ask_line OBS_RECORD_DIR "Folder OBS records into (Return = $HOME/es-mini-recordings):" 0 "$HOME/es-mini-recordings"
-    ask_line OBS_WS_PASSWORD "OBS WebSocket password (OBS > Tools > WebSocket Server Settings):" 1
-    ask_line PTZ_HTTP_USER "Camera web login user name (often admin):" 0
+    local obs_pw=""
+    obs_pw="$(boot_obs_ws_password)"
+    if [ -n "$obs_pw" ]; then
+      printf 'OBS_WS_PASSWORD=%s\n' "$obs_pw" >> "$CFG"
+      OBS_PW_READ=1
+      ok "OBS WebSocket password: read from OBS on this Mini (not shown, nothing to type)"
+    else
+      ask_line OBS_WS_PASSWORD "OBS WebSocket password (OBS > Tools > WebSocket Server Settings):" 1
+    fi
+    obs_pw=""
+    ask_line PTZ_HTTP_USER "Camera web login: the user name you type to open a camera's settings page in a browser (often admin). Don't know it? Press Return and tell Anna:" 0
     if grep '^PTZ_HTTP_USER=' "$CFG" >/dev/null; then ask_line PTZ_HTTP_PASS "Camera web login password:" 1; fi
     local strip=""
-    printf '%sPower strip: did it pass bench Form 4? Type yes to set it up now, or press Return to skip:%s ' "$BOLD" "$RST" >&2
+    printf '%sPower strip: only if Anna set one up with you. Otherwise press Return to skip. Type yes to set it up now:%s ' "$BOLD" "$RST" >&2
     IFS= read -r strip <&3 || true
     if [ "${strip%$'\r'}" = yes ]; then
       ask_line POWER_STRIP_URL "Power strip address (like http://192.168.1.40):" 0
@@ -637,7 +660,8 @@ starter release: $ES_BOOT_VERSION  commit: $ES_BOOT_COMMIT
 mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')
 setup code: $CODE_USED
 prep installed:$( if [ "$MODE" != new ]; then echo ' not run (this Mini is already set up)'; elif [ -z "$PREP_DID" ]; then echo ' nothing'; else echo "$PREP_DID"; fi )
-room values typed (names only):${ASKED:- none}
+room values typed (names only):${ASKED:- none}$( [ "${OBS_PW_READ:-0}" = 1 ] && echo '
+read from OBS (names only): OBS_WS_PASSWORD' )
 agent: $RESULT
 preview relay: $RELAY
 time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)

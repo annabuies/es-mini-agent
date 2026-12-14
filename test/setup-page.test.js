@@ -117,8 +117,9 @@ test('nothing private: no setup code, key, id, email or room name', () => {
 
 test('it speaks as one person and says the code rule', () => {
   assert.doesNotMatch(text, /\b(we|we're|we'll|our|us)\b/i);
-  assert.match(text, /I never send a code in Slack/);
-  assert.match(text, /read it to you on the phone/);
+  assert.match(text, /message me on Slack\. I make it and send it to you there/);
+  assert.match(text, /Paste the code only into Terminal/);
+  assert.doesNotMatch(text, /[Cc]all me/);
   assert.match(text, /I add the room in the cloud/);
 });
 
