@@ -128,9 +128,11 @@ dd{margin:0}
 <h3 tabindex="-1">Paste the line</h3>
 <p>Press <b>Copy</b>, click in Terminal, paste with <kbd>Command</kbd> <kbd>V</kbd>, press <kbd>Return</kbd>.</p>
 <div class="copy"><code id="c-new">curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --code</code><button type="button" data-copy="c-new">Copy</button></div>
-<ul><li>It asks for the Mac password once. <b>Nothing shows while you type.</b> That is normal.</li><li>Then it installs what it needs. This can take 20 minutes. Leave the window open.</li></ul>
+<ul><li>It asks for the Mac password once. <b>Nothing shows while you type.</b> That is normal.</li><li>Then it installs Homebrew, Node, ffmpeg and the OBS app, and sets the Mini to start again after a power cut. This can take 20 minutes. Leave the window open.</li></ul>
 <div class="see"><span class="k">You should see</span><p>A list called "What this Mac has", then "OBS NEEDS ITS OWN SETUP". It stops there on purpose. No code has been used.</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me a screenshot of the whole Terminal window.</p></div>
+<div class="extra"><p><b>Stuck at any point?</b> This line changes nothing and needs no code. It marks each thing ok, warn or missing.</p>
+<div class="copy"><code id="c-check">curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --check</code><button type="button" data-copy="c-check">Copy</button></div></div>
 </section>
 <section class="step" data-next="I see it, next">
 <h3 tabindex="-1">Add the two OBS plugins</h3>
@@ -164,10 +166,11 @@ dd{margin:0}
 <div><dt>Setup code</dt><dd><b>Call me.</b> I read it to you. It works once.</dd></div>
 <div><dt>Folder OBS records into</dt><dd>Press <kbd>Return</kbd></dd></div>
 <div><dt>OBS WebSocket password</dt><dd>Type the password you just set</dd></div>
-<div><dt>Camera web login</dt><dd>Press <kbd>Return</kbd> if there is none</dd></div>
+<div><dt>Camera web login</dt><dd>Press <kbd>Return</kbd> if there is none. If you type a user name, it asks for the password next.</dd></div>
 <div><dt>Power strip</dt><dd>Press <kbd>Return</kbd> to skip</dd></div>
 <div><dt>Type yes and press Return</dt><dd>Type <b>yes</b></dd></div>
 </dl>
+<p><b>Never type the code into Slack, email or a note.</b> Cover it before you take a screenshot.</p>
 <div class="fail"><span class="k">If you see something else</span><p>It says the code is not valid or used up? Call me for a new one. It shows the OBS list again? Open OBS and run the line again.</p></div>
 </section>
 <section class="step" data-next="It says DONE">
@@ -175,8 +178,6 @@ dd{margin:0}
 <p>Look at the last lines in Terminal.</p>
 <div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". Tell me, and I check that the room shows online.</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window.</p></div>
-<div class="extra"><p><b>Not sure what is missing?</b> This line changes nothing and needs no code. It marks each thing ok, warn or missing.</p>
-<div class="copy"><code id="c-check">curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --check</code><button type="button" data-copy="c-check">Copy</button></div></div>
 </section>
 </div>
 
@@ -186,7 +187,7 @@ dd{margin:0}
 <section class="step" data-next="I see it, next">
 <h3 tabindex="-1">Get the app on the iPad</h3>
 <p>Do the Mac mini first if the room is new.</p>
-<p>On the room iPad, open the <b>Camera</b>, point it at this square, and tap the link. Then press <b>Get</b>.</p>
+<p>On the room iPad, open the <b>Camera</b>, point it at this square, and tap the link. Then press <b>Get</b>, and <b>Open</b>.</p>
 <img class="qr" alt="Code for The Studio by EVRYBDY in the App Store" width="180" height="180" src="data:image/jpeg;base64,/9j/4QC+RXhpZgAATU0AKgAAAAgABQEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAAITAAMAAAABAAEAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAeQAAAHAAAABDAyMjGRAQAHAAAABAECAwCgAAAHAAAABDAxMDCgAQADAAAAAQABAACgAgAEAAAAAQAAATigAwAEAAAAAQAAATikBgADAAAAAQAAAAAAAAAAAAD/2wCEAAEBAQEBAQIBAQIDAgICAwQDAwMDBAUEBAQEBAUGBQUFBQUFBgYGBgYGBgYHBwcHBwcICAgICAkJCQkJCQkJCQkBAQEBAgICBAICBAkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCf/dAAQAFP/AABEIATgBOAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AP7+KKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/0P7+KKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/0f7+KKKKACiiigAoor/AHoA/3+KK/wAAeigD/f4or/AHooA/3+KK/wAAeigD/f4ooooAKK/wB6KAP9/iiiv8AegD/f4ooooAKK/wB6KAP9/iiv8AAHooA/3+KK/wB6/3+KACiiv8AegD/f4or/AHooA/3+KK/wAAeigD/f4or/AHooA/3+KKKKACiiigAooooA//0v7+KKKKACiiigAr/AHr/f4r/AHoA/3+KKK/wB6AP9/iiv8AAHooA/3+K/wB6/3+K/wB6AP9/iiiv8AegD/f4r/AHr/f4ooA/wAAev8Af4r/AAB6/wB/igAoor/AHoA/3+KKK/wB6ACv9/iiigAr/AHr/f4r/AHoA/3+K/wB6/3+K/wB6AP9/iiiv8AegD/f4or/AAB6KAP9/iv8Aev9/iv8AegD/f4ooooAKKKKACiiigD/0/7+KKKKACiiigAr/AHr/f4r/AHoA/3+K/wB6/3+K/wB6ACiiigD/f4r/AHr/f4r/AHoA/3+K/wB6/3+K/wB6AP9/iv8AeiigAr/AH+KK/wB6AP9/iiv8AeigD/f4or/AAB6/wB/igD/AAB6/wB/iiv8AegAr/f4r/AHooA/3+K/wB6/3+K/wB6AP9/iv8Aev9/iv8AegAooooA/3+K/wB6/3+K/wB6AP9/iiiigAooooAKKKKAP/9T+/iiiigAooooAK/wB6/3+K/wB6AP9/iiv8AeigD/f4or/AAB6KAP9/iv8AeiigD/f4r/AHr/f4r/AHoA/3+KKK/wB6AP9/iv8Aev9/iv8AegAor/f4r/AHoAK/wB/iiv8AegD/f4r/AHr/f4r/AHoA/3+K/wB6/3+K/wB6AP9/iv8Aev9/iv8AegD/f4or/AHooA/3+KK/wAAeigD/f4r/AHoooA/3+KKKKACiiigAooooA//1f7+KKKKACiiigAoor/AHoA/3+KKK/wB6AP9/iiv8AeigD/f4or/AAB6KAP9/iv8Aev9/iigAor/AAB6/wB/igAor/AHr/f4oA/wB6/3+KK/wB6ACv8Af4r/AAB6/wB/igAor/AHr/f4oA/wB6KK/wB/igAoor/AHoA/3+KK/wAAeigD/f4or/AHooA/3+KKKKACiiigAooooAKKKKAP/9b+/iiiigAooooAKKK/wB6AP9/iv8AeiigAoor/AH+KACiiv8AegD/f4or/AAB6/wB/igAor/AHooAK/wB/iv8AAHooA/3+KKKKAP8AAHor/f4r/AHoA/3+KKK/wB6ACiv9/iv8AegAor/f4r/AHoA/3+K/wB6K/wB/igAooooAK/wB6/3+KKACiiigAooooAKKKKAP/9f+/iiiigAooooAK/wB6/3+KKAP8Aev9/iv8Aev9/igD/AHoor/AH+KAP8AAHr/AH+KK/wB6ACiiigD/f4or/AHr/f4oAK/wB6K/wB/igAr/AHr/f4ooAKKK/wB6AP9/iv8Aeiv9/igD/AHr/f4oooA/wAAeiv9/iigAr/AHor/AH+KAP8AAHr/AH+K/wAAeigAr/f4oooAKKKKACiiigAooooA/9D+/iiiigAooooAK/wB6/3+K/wB6AP9/iv8Aev9/iigD/AHr/f4oooA/wAAev8Af4r/AAB6KACiv9/iigAr/AHr/f4r/AHoA/3+KK/wB6/3+KAP8AeiiigAr/f4r/AHr/f4oAKKK/wB6ACiv9/iigD/AAB6KK/3+KAP8Aeiv9/iv8AegD/f4or/AAB6KAP9/iv8Aev9/iigAooooAKKKKACiiigD//R/v4ooooAKKKKACv8Aev9/iigAor/AAB6KAP9/iiiv8AegD/f4or/AAB6KAP9/iiiv8AegAoor/f4oA/wB6KKKACv9/iiv8AegAoor/f4oAK/wB6KKACiiv8Af4oAKKKKACv8Aeiv9/igAor/AAB6KACv9/iiigAooooAKKKKACiiigD/0v7+KKKKACiiigAr/AHr/f4r/AHoA/3+KKKKACv8AeiigD/f4oor/AHoA/3+K/wB6/3+KKAP8Aev9/iiv8AegAor/f4r/AHoA/3+KKKKACv8Aev9/iv8AegAoor/AH+KAP8AAHr/AH+KK/wB6AP9/iv8Aeiv9/igD/AHor/f4r/AHoA/3+K/wB6/3+K/wB6AP9/iv8Aev9/iigAooooAKKKKACiiigD/0/7+KKKKACiiigAr/AHr/f4r/AHoA/3+KKK/wB6AP9/iiv8AAHr/AH+KACiiv8AegD/f4ooooA/wB6/3+KKKACiiigAr/AHr/f4ooAK/wB6K/wB/igAor/AHr/f4oAK/wB6/3+K/wB6ACv8Af4r/AAB6KAP9/iv8AeiigD/f4oor/AHoAK/3+K/wB6KAP9/iiiigAooooAKKKKAP/9T+/iiiigAooooAKKK/wB6AP9/iiv8AAHooA/3+KK/wB6KAP9/iiv8AAHooA/3+K/wB6/3+KKAP8Aeiv9/iv8AegAr/AH+K/wAAeigAooooA/3+KKKKAP8AAHor/f4r/AHoA/3+K/wB6KKAP9/iiiv8AegD/f4r/AHr/f4r/AHoAKKKKACiv9/iigAooooAKKKKACiiigD/1f7+KKKKACiiigAr/AHr/f4r/AHoA/3+KKK/wB6AP9/iiv8AAHooA/3+K/wB6/3+K/wB6AP9/iv8Aev9/iv8AegAr/f4r/AHooAKKK/3+KAP8Aev9/iiv8AegD/f4ooooAKK/wAAev8Af4oA/wAAeiv9/iv8AegD/f4or/AHooA/3+K/wB6KKAP9/iiiv8AegD/f4oor/AHoA/3+KKKKACiiigAooooA/9b+/iiiigAooooAK/wB6/3+K/wB6AP9/iv8Aev9/iv8AegAooooA/3+K/wB6/3+K/wB6AP9/iv8Aev9/iv8AegAr/f4oooA/wAAev8Af4r/AAB6KACv9/iiigAor/AHr/f4oAK/wB6/3+KKACiv8AeigD/f4oor/AHoAK/3+K/wB6KACiiigD/f4or/AAB6/wB/igAooooAKKKKACiiigD/1/7+KKKKACiiigAr/AHr/f4r/AHoA/3+KK/wB6KAP9/iiv8AAHooA/3+K/wB6KKAP9/iiiv8AegD/f4ooooA/wAAeiiv9/igD/AHr/f4r/AHr/f4oA/wB6/3+K/wB6KAP9/iv8Aev9/iv8AegD/f4r/AHor/AH+KAP8AAHr/AH+K/wAAev8Af4oA/wAAeiv9/iv8AegAr/f4or/AHoAK/wB/iiigAooooAKKKKACiiigD//Q/v4ooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/R/v4ooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/S/v4ooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/Z">
 <p class="dim">No camera? Open the App Store and search <b>The Studio by EVRYBDY</b>, or <a href="https://apps.apple.com/app/id6799124440" target="_blank" rel="noreferrer">open it in the App Store</a>.</p>
 <div class="see"><span class="k">You should see</span><p>The app opens on the sign-in screen.</p></div>
@@ -211,7 +212,7 @@ dd{margin:0}
 <div class="copy"><code id="c-update">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-update">Copy</button></div>
 <p>If it says "Type yes and press Return", type <b>yes</b>.</p>
 <div class="see"><span class="k">You should see</span><p>The last lines say "DONE", with agent "SUCCESS" or "ALREADY INSTALLED (no change)".</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window.</p></div>
 </section>
 </div>
 
@@ -232,7 +233,7 @@ dd{margin:0}
 <div class="ask" id="ask" hidden>
 <span class="k">Stuck? Let Claude help</span>
 <p>Copy this and paste it into your Claude. It takes you through, one step at a time.</p>
-<button type="button" class="plain" id="ask-copy">Copy for my Claude</button>
+<button type="button" class="plain" id="ask-copy">Copy the Mac mini guide for my Claude</button>
 <details id="ask-more"><summary>See what gets copied</summary><textarea id="ask-text" readonly rows="10" aria-label="The text for Claude"></textarea></details>
 </div>
 </main>
@@ -287,7 +288,7 @@ dd{margin:0}
     document.getElementById('ask').hidden = !asked;
     if (asked) {
       document.getElementById('ask-text').value = prompt(r);
-      askCopy.textContent = r ? 'Ask Claude about this step' : 'Copy for my Claude';
+      askCopy.textContent = r ? 'Ask Claude about this step' : 'Copy the Mac mini guide for my Claude';
     }
     document.getElementById('ask-more').open = false;
     window.scrollTo(0, 0);
@@ -333,7 +334,7 @@ dd{margin:0}
       'How to help me:',
       '- One step at a time. Tell me what to do, then wait until I say what I see.',
       '- Use only the steps and commands in the guide below. Do not invent commands or settings. If something is not covered, tell me to call Anna.',
-      '- Never ask me for a setup code, a password or a passcode, and tell me not to paste one here. I type those only on the device.',
+      '- Never ask me for a setup code, a password, a passcode or a room token, and tell me not to paste one here. I type those only on the device.',
       '- Do not run the commands yourself, even if you can use my Terminal. I run them, because they ask for my password and the code.',
       '- I may paste Terminal text or a screenshot. Remind me to remove the setup code and any password first.',
       '- Anna wrote the guide. Where it says "I" or "me", that is Anna, not you.',

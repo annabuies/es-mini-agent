@@ -4,7 +4,7 @@
 // at the one address the /install/mini route serves, and the page must carry nothing private.
 //
 // The route lives in another repo (ab-wiki, es-site-edge). Set ES_SITE_EDGE_SRC to its
-// src/index.js to check the page against the real route; without it that one test is skipped.
+// src/install.js to check the page against the real route; without it that one test is skipped.
 //
 // What this cannot prove: how the page looks, that the Copy button works in Safari, or that
 // the iPad wording matches the app (those strings live in es-os-app).
@@ -49,7 +49,7 @@ test('every copy block is a command from bootstrap.sh\'s usage text, and all thr
 test('the paths use the right command: new Mini twice with --code, update with none', () => {
   const section = (id) => html.slice(html.indexOf(`<h2 id="${id}"`), html.indexOf('<h2', html.indexOf(`<h2 id="${id}"`) + 4) + 1 || undefined);
   const codes = (id) => blocks.filter((b) => section(id).includes(`id="${b.id}"`)).map((b) => b.code.replace(`curl -fsSL ${INSTALL_URL} | bash`, '').trim());
-  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --code', '-s -- --check']);
+  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --check', '-s -- --code']);
   assert.deepEqual(codes('update'), ['']);
   assert.deepEqual(codes('ipad'), []);
 });
@@ -79,7 +79,7 @@ test('the step counts on the first screen match the steps, and every step can be
 });
 
 test('the text copied for Claude keeps the code and password rules, and says who runs the commands', () => {
-  for (const said of ['Never ask me for a setup code, a password or a passcode', 'Do not run the commands yourself', 'tell me to call Anna', 'Remind me to remove the setup code']) {
+  for (const said of ['Never ask me for a setup code, a password, a passcode or a room token', 'Do not run the commands yourself', 'tell me to call Anna', 'Remind me to remove the setup code']) {
     assert.ok(html.includes(said), said);
   }
 });
@@ -108,7 +108,7 @@ test('it speaks as one person and says the code rule', () => {
 });
 
 const edge = process.env.ES_SITE_EDGE_SRC;
-test('the page\'s address is the one the /install/mini route answers', { skip: !edge && 'set ES_SITE_EDGE_SRC to es-site-edge/src/index.js' }, async () => {
+test('the page\'s address is the one the /install/mini route answers', { skip: !edge && 'set ES_SITE_EDGE_SRC to es-site-edge/src/install.js' }, async () => {
   const { INSTALL_MINI_PATH, INSTALL_MINI_REPO, installTarget } = await import(pathToFileURL(edge));
   assert.equal(new URL(INSTALL_URL).pathname, INSTALL_MINI_PATH);
   assert.ok(boot.includes(`BOOT_REPO_URL="${INSTALL_MINI_REPO}"`));
