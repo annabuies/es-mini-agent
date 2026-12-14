@@ -66,6 +66,11 @@ dd{margin:0}
 .extra{border-top:1px solid var(--line);margin:20px 0 0;padding:16px 0 0;font-size:16px}
 .nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .nav .go{grid-column:1/-1;order:-1;min-height:60px;font-size:19px}
+.ask{border:1px dashed var(--line);border-radius:14px;padding:18px 22px;margin:28px 0 0}
+.ask p{font-size:16px}
+.ask button{width:100%}
+.ask summary{cursor:pointer;color:var(--dim);font-size:14px;min-height:44px;display:flex;align-items:center}
+.ask textarea{width:100%;background:var(--ink);color:var(--cream);border:1px solid var(--line);border-radius:10px;padding:12px;font:12px/1.5 var(--mono)}
 .done{text-align:left;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:28px 24px}
 .done a{display:inline-flex;min-height:52px;align-items:center}
 @media (max-width:480px){body{font-size:17px}.step{padding:18px}dl div{grid-template-columns:1fr;gap:2px}.copy code{font-size:12px}}
@@ -219,6 +224,13 @@ dd{margin:0}
 <button type="button" class="plain" id="back">Back</button>
 <button type="button" class="plain" id="stuck">I see something else</button>
 </div>
+
+<div class="ask" id="ask" hidden>
+<span class="k">Stuck? Let Claude help</span>
+<p>Copy this and paste it into your Claude. It takes you through, one step at a time.</p>
+<button type="button" class="plain" id="ask-copy">Copy for my Claude</button>
+<details id="ask-more"><summary>See what gets copied</summary><textarea id="ask-text" readonly rows="10" aria-label="The text for Claude"></textarea></details>
+</div>
 </main>
 <script>
 (function () {
@@ -267,7 +279,67 @@ dd{margin:0}
       save({ flow: r.flow, at: r.at });
       step.querySelector('h3').focus({ preventScroll: true });
     }
+    var asked = !(r && r.at === 'done');
+    document.getElementById('ask').hidden = !asked;
+    if (asked) {
+      document.getElementById('ask-text').value = prompt(r);
+      askCopy.textContent = r ? 'Ask Claude about this step' : 'Copy for my Claude';
+    }
+    document.getElementById('ask-more').open = false;
     window.scrollTo(0, 0);
+  }
+  var askCopy = document.getElementById('ask-copy');
+  askCopy.addEventListener('click', function () {
+    var box = document.getElementById('ask-text');
+    function byHand() { document.getElementById('ask-more').open = true; box.focus(); box.select(); askCopy.textContent = 'Selected: press Command C'; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(function () { askCopy.textContent = 'Copied. Paste it into Claude.'; }, byHand);
+    else byHand();
+  });
+  function flat(el) {
+    var c = el.cloneNode(true);
+    c.querySelectorAll('br').forEach(function (b) { b.replaceWith(' '); });
+    c.querySelectorAll('a[href^="http"]').forEach(function (a) { a.textContent += ' (' + a.getAttribute('href') + ')'; });
+    return c.textContent.replace(/\s+/g, ' ').trim();
+  }
+  // The guide Claude gets is read off the page itself, so the two cannot say different things.
+  function text(el) {
+    var out = [];
+    Array.prototype.forEach.call(el.children, function (c) {
+      if (c.tagName === 'H3') return;
+      if (c.classList.contains('copy')) out.push('Command: ' + c.querySelector('code').textContent);
+      else if (c.classList.contains('see')) out.push('You should see: ' + flat(c.querySelector('p')));
+      else if (c.classList.contains('fail')) out.push('If you see something else: ' + flat(c.querySelector('p')));
+      else if (c.tagName === 'UL' || c.tagName === 'OL') Array.prototype.forEach.call(c.children, function (li) { out.push('- ' + flat(li)); });
+      else if (c.tagName === 'DL') Array.prototype.forEach.call(c.children, function (d) { out.push('- When it asks "' + flat(d.querySelector('dt')) + '": ' + flat(d.querySelector('dd'))); });
+      else if (c.tagName === 'DIV') out.push(text(c));
+      else out.push(flat(c));
+    });
+    return out.join('\n');
+  }
+  function prompt(r) {
+    var flow = r ? r.flow : 'mini', list = steps(flow);
+    var guide = Array.prototype.map.call(list, function (s, i) {
+      return '## Step ' + (i + 1) + ' of ' + list.length + ': ' + flat(s.querySelector('h3')) + '\n' + text(s);
+    }).join('\n\n');
+    var start = r ? 'I am on step ' + r.at + ' of ' + list.length + ' (' + flat(list[r.at - 1].querySelector('h3')) + '). Help me with this step.'
+      : 'Start with step 1.';
+    return [
+      'Please help me set up a recording studio room: ' + names[flow] + '.',
+      '',
+      'How to help me:',
+      '- One step at a time. Tell me what to do, then wait until I say what I see.',
+      '- Use only the steps and commands in the guide below. Do not invent commands or settings. If something is not covered, tell me to call Anna.',
+      '- Never ask me for a setup code, a password or a passcode, and tell me not to paste one here. I type those only on the device.',
+      '- Do not run the commands yourself, even if you can use my Terminal. I run them, because they ask for my password and the code.',
+      '- I may paste Terminal text or a screenshot. Remind me to remove the setup code and any password first.',
+      '- Anna wrote the guide. Where it says "I" or "me", that is Anna, not you.',
+      '',
+      start,
+      '',
+      '# Guide: ' + names[flow],
+      '',
+      guide
+    ].join('\n');
   }
   next.addEventListener('click', function () { var r = route(); go(r.flow, r.at >= steps(r.flow).length ? 'done' : r.at + 1); });
   back.addEventListener('click', function () { var r = route(); if (r.at > 1) go(r.flow, r.at - 1); else location.hash = ''; });

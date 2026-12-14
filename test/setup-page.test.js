@@ -78,6 +78,12 @@ test('the step counts on the first screen match the steps, and every step can be
   }
 });
 
+test('the text copied for Claude keeps the code and password rules, and says who runs the commands', () => {
+  for (const said of ['Never ask me for a setup code, a password or a passcode', 'Do not run the commands yourself', 'tell me to call Anna', 'Remind me to remove the setup code']) {
+    assert.ok(html.includes(said), said);
+  }
+});
+
 test('one static file: nothing is loaded from another site', () => {
   assert.doesNotMatch(bare, /<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:|<iframe\b|\bfetch\(|XMLHttpRequest/i);
   for (const [, src] of bare.matchAll(/\ssrc="([^"]*)"/g)) assert.match(src, /^data:image\/jpeg;base64,/);
