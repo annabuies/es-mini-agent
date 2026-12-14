@@ -61,7 +61,7 @@ test('what the page says Robbie will see is what the scripts print', () => {
   for (const said of ['ES MINI INSTALL REPORT', 'Type yes and press Return', 'ALREADY INSTALLED (no change)']) {
     assert.ok(text.includes(said) && installer.includes(said), said);
   }
-  for (const link of ['https://github.com/exeldro/obs-source-record/releases/latest', 'https://github.com/DistroAV/DistroAV/releases/latest']) {
+  for (const link of ['https://github.com/exeldro/obs-source-record/releases/latest', 'https://github.com/DistroAV/DistroAV/releases/latest', 'https://distroav.org/ndi/redist-macos']) {
     assert.ok(html.includes(`href="${link}"`) && boot.includes(link), link);
   }
 });

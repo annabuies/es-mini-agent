@@ -27,7 +27,7 @@ curl -fsSL https://evrybdystudios.com/install/mini | bash
 curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --code
 ```
 
-The first run does the Mac's prep: it asks for the Mac password once, then installs what is missing (Homebrew, Node 22 or higher, ffmpeg, the OBS app) and sets the Mini to start again after a power cut. It prints one `ok`, `warn` or `missing` line per need. If OBS's own setup is missing, it stops there (`STOPPED HERE`) with three by-hand steps: the two plugins (Source Record, DistroAV), the WebSocket password on port 4455, and the camera sources. No setup code is used yet.
+The first run does the Mac's prep: it asks for the Mac password once, then installs what is missing (Homebrew, Node 22 or higher, ffmpeg, the OBS app) and sets the Mini to start again after a power cut. It prints one `ok`, `warn` or `missing` line per need. If OBS's own setup is missing, it stops there (`STOPPED HERE`) with three by-hand steps: the two plugins (Source Record, DistroAV) and the NDI runtime DistroAV loads (`libndi.dylib`), the WebSocket password on port 4455, and the camera sources. No setup code is used yet.
 
 **Run the same line again** after that. Now it asks for the code. Anna makes it for that room and reads it out by phone; it works once and expires (24 hours unless she sets another time). Then it asks for the room settings: the OBS recording folder, the OBS WebSocket password, the camera web login, and the power strip only if it passed bench Form 4. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
 
