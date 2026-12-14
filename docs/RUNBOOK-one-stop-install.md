@@ -16,7 +16,7 @@ Audit: [room-setup-audit-round1-2026-12-07.md](room-setup-audit-round1-2026-12-0
 |---|---|
 | Mini build branch | `claude/es-mini-one-stop-install-20261109` (contains `origin/main` `d63bf49` and PR #28) |
 | ab-wiki branch | `claude/es-install-url-20261109` (pins `INSTALL_MINI_RELEASE` to `v2026.11.09-1`) |
-| GitHub release | `v2026.11.09-1` (Latest): tag `d63bf49`; tar `550e4f55…0291`, `install.sh` `8caa2507…242f`, sums. **No `bootstrap.sh` yet** |
+| GitHub release | `v2026.11.09-1` (Latest): tag `d63bf49`; tar `550e4f55…0291`, `install.sh` `8caa2507…242f`, sums; `bootstrap.sh` (sha256 `40e2e5f8…7b4c`) and the relay kit added 12-11 |
 | es-os-app live version | `861b7a36-e460-4af9-8062-013d464e532a` (passcode hotfix, 12-07). `/api/mini-enroll` is live. It changes with each Build 62 deploy or `secret put` |
 | es-os-app Worker secrets | the four `MINI_S3_*` are **missing** |
 | es-site-edge live version (rollback target) | `72dd9eb8-8921-4e88-be0a-be9c313439ac` (10-19). `/install/mini` is not live |
@@ -103,13 +103,13 @@ gh release delete-asset v2026.11.09-1 bootstrap.sh -R annabuies/es-mini-agent -y
 
 Only after step 4, so the address never points at a missing file.
 
-5.1 The wiki PR. On 12-07 this branch **conflicts with wiki `main`** in `LEARNINGS/tools/cloudflare.md` and `LEARNINGS/tools/supabase.md` (notes only; keep both sides). Merge `origin/main` into the branch first, then:
+5.1 The wiki PR. `origin/main` was merged into the branch on 12-11. First boot the Worker on this Mac: Node tests accept code that a Worker refuses to start (found 12-14). In `Clients/ES/cloudflare/es-site-edge` run `npx -y wrangler dev --local --config wrangler.jsonc --port 8799`. In a second window, `curl -sI http://127.0.0.1:8799/install/mini` must show `302`. Then:
 ```
 cd ~/code/_worktrees/es-b62/wiki-install && git push -u origin claude/es-install-url-20261109 && gh pr create --base main --head claude/es-install-url-20261109 --title "es-site-edge /install/mini pinned to v2026.11.09-1 (not deployed)" --body "Exact-match 302 to the pinned release's bootstrap.sh. See es-mini-agent docs/RUNBOOK-one-stop-install.md step 5."
 ```
 5.2 After the merge, upload a version (routes are not touched; the guard stops if this folder differs from `main`):
 ```
-cd ~/code/_worktrees/es-b62/wiki-install/Clients/ES/cloudflare/es-site-edge && git fetch -q origin && git diff --quiet origin/main -- . && cf es wrangler versions upload --config wrangler.jsonc
+cd ~/code/_worktrees/es-b62/wiki-install/Clients/ES/cloudflare/es-site-edge && git fetch -q origin && { git diff --quiet origin/main -- . || { echo 'STOPPED: this folder differs from origin/main'; false; }; } && cf es wrangler versions upload --config wrangler.jsonc
 ```
 Expect the vars `MODE ("on")`, `NETLIFY_HOST`, `INSTALL_MINI_RELEASE ("v2026.11.09-1")` and a new Version ID.
 
@@ -121,7 +121,7 @@ Readback (the redirect, the end of the chain, and the home page):
 ```
 curl -sI https://evrybdystudios.com/install/mini | grep -iE '^(HTTP|location|x-es-edge|cache-control)'; curl -fsSL https://evrybdystudios.com/install/mini | shasum -a 256; curl -sI https://www.evrybdystudios.com/ | grep -i x-es-edge
 ```
-Expect `302`, location `…/releases/download/v2026.11.09-1/bootstrap.sh`, `x-es-edge: install`, `cache-control: no-store`; then the 4.1 `bootstrap_sha256`; then the home page still `x-es-edge: netlify`.
+Expect `302`, location `…/releases/download/v2026.11.09-1/bootstrap.sh`, `x-es-edge: install`, `cache-control: no-store`; then the 4.1 `bootstrap_sha256` (`40e2e5f83e6f3f2c2250a139f9fa57482925c9ed963c15d5368ea41a9bcb7b4c`); then the home page still `x-es-edge: netlify`.
 
 Rollback:
 ```
