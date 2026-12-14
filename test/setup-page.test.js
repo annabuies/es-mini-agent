@@ -66,6 +66,18 @@ test('what the page says Robbie will see is what the scripts print', () => {
   }
 });
 
+test('the step counts on the first screen match the steps, and every step can be walked', () => {
+  for (const flow of ['mini', 'ipad', 'update']) {
+    const body = html.slice(html.indexOf(`<div data-flow="${flow}">`)).split(/<div data-flow="|<div class="done"/)[1];
+    const steps = body.split('<section class="step"').slice(1);
+    const card = html.match(new RegExp(`<a href="#${flow}">.*?<span>(\\d+) (?:short )?steps?,`));
+    assert.equal(Number(card[1]), steps.length, flow);
+    for (const s of steps) {
+      assert.match(s, /^ data-next="[^"]+">\n<h3 tabindex="-1">/);
+    }
+  }
+});
+
 test('one static file: nothing is loaded from another site', () => {
   assert.doesNotMatch(bare, /<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:|<iframe\b|\bfetch\(|XMLHttpRequest/i);
   for (const [, src] of bare.matchAll(/\ssrc="([^"]*)"/g)) assert.match(src, /^data:image\/jpeg;base64,/);
