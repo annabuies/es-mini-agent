@@ -17,7 +17,7 @@
 #                  ffmpeg, the OBS app, and "start again after a power cut". Asks for the
 #                  Mac password once. Prints one ok/warn/missing line per need. Stops there,
 #                  with the by-hand steps, when OBS's own setup is missing (its two plugins,
-#                  WebSocket on 4455). Each step is skipped when already done.
+#                  the NDI runtime, WebSocket on 4455). Each step is skipped when already done.
 #   3. installer   downloads install.sh from this release and checks its SHA-256
 #   4. setup code  (new Mini only) trades the code once for the room's settings over HTTPS
 #   5. questions   (new Mini only) asks for the OBS folder and the passwords that only
@@ -121,9 +121,12 @@ boot_obs_plugin() {  # <name>: the two places install.sh looks
   [ -e "$HOME/Library/Application Support/obs-studio/plugins/$1.plugin" ] || [ -e "$BOOT_SYS_PLUGINS/$1.plugin" ]
 }
 
-boot_ndi_runtime() {  # DistroAV loads libndi.dylib from NDI_RUNTIME_DIR_V6, /usr/lib, /usr/lib64 or /usr/local/lib
+# DistroAV loads libndi.dylib from /usr/lib, /usr/lib64 or /usr/local/lib (NDI's own package
+# installs it in /usr/local/lib). Its NDI_RUNTIME_DIR_V6 override is not read here: OBS opened
+# from the Dock does not get a Terminal's exports, so it would be an ok that OBS cannot see.
+boot_ndi_runtime() {
   local d
-  for d in ${NDI_RUNTIME_DIR_V6:+"$NDI_RUNTIME_DIR_V6"} "${BOOT_NDI_DIRS[@]}"; do
+  for d in "${BOOT_NDI_DIRS[@]}"; do
     [ -f "$d/libndi.dylib" ] && return 0
   done
   return 1
@@ -170,8 +173,8 @@ boot_checklist() {
   else boot_need missing "OBS plugin Source Record"; NEED_OBS=1; fi
   if boot_obs_plugin distroav; then boot_need ok "OBS plugin DistroAV"
   else boot_need missing "OBS plugin DistroAV"; NEED_OBS=1; fi
-  # Found is not the version check: OBS says so itself when the runtime is too old for DistroAV.
-  if boot_ndi_runtime; then boot_need ok "NDI runtime (libndi.dylib)"
+  # The file only: OBS itself says when the runtime is too old for DistroAV (6.3.0 or newer).
+  if boot_ndi_runtime; then boot_need ok "NDI runtime found (version not checked: OBS shows no NDI message)"
   else boot_need missing "NDI runtime (DistroAV needs it to see the cameras)"; NEED_OBS=1; fi
   if nc -z 127.0.0.1 4455 </dev/null >/dev/null 2>&1; then boot_need ok "OBS WebSocket on port 4455"
   else boot_need missing "OBS WebSocket on port 4455 (OBS must be open with it switched on)"; NEED_OBS=1; fi

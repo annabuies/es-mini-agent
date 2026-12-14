@@ -209,12 +209,17 @@ test('--check: DistroAV installed but no NDI runtime is missing, not ok (OBS: "N
   line(r.out, 'ok', 'OBS plugin DistroAV');
   line(r.out, 'missing', 'NDI runtime \\(DistroAV needs it to see the cameras\\)');
   assert.match(r.out, /CHECK: something is missing/);
-  // found through DistroAV's own override folder too
+  // a Terminal export of DistroAV's override folder is not an ok: OBS opened from the Dock never sees it
   const alt = path.join(sb.root, 'ndi-v6');
   fs.mkdirSync(alt); fs.writeFileSync(path.join(alt, 'libndi.dylib'), '');
   const r2 = sb.run(['--check'], '', { env: { NDI_RUNTIME_DIR_V6: alt } });
-  assert.equal(r2.code, 0, r2.out);
-  line(r2.out, 'ok', 'NDI runtime \\(libndi\\.dylib\\)');
+  assert.equal(r2.code, 1, r2.out);
+  line(r2.out, 'missing', 'NDI runtime');
+  // back in /usr/local/lib: ok, and the line says the version is OBS's to judge
+  fs.writeFileSync(path.join(sb.ndiDir, 'libndi.dylib'), '');
+  const r3 = sb.run(['--check']);
+  assert.equal(r3.code, 0, r3.out);
+  line(r3.out, 'ok', 'NDI runtime found \\(version not checked: OBS shows no NDI message\\)');
 });
 
 test('a new Mini without the NDI runtime stops at OBS\'s own setup with the runtime link, code unused', SKIP, (t) => {

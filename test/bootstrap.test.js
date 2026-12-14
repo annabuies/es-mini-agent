@@ -335,9 +335,11 @@ test('test hooks are honoured only with ES_BOOT_TEST=1', () => {
   const s = fs.readFileSync(TEMPLATE, 'utf8').split('\n');
   const guard = s.findIndex((l) => l.includes('if [ "${ES_BOOT_TEST:-}" = "1" ]; then'));
   assert.ok(guard > 0);
-  for (const hook of ['ES_BOOT_TTY', 'ES_BOOT_API']) {
+  const end = s.findIndex((l, i) => i > guard && l === '  fi');
+  assert.ok(end > guard, 'the guard closes');
+  for (const hook of ['ES_BOOT_TTY', 'ES_BOOT_API', 'ES_BOOT_TOOL_DIR', 'ES_BOOT_OBS_APP', 'ES_BOOT_SYS_PLUGINS', 'ES_BOOT_NDI_DIR']) {
     const uses = s.map((l, i) => (l.includes(hook) && !l.trim().startsWith('#') ? i : -1)).filter((i) => i >= 0);
-    assert.ok(uses.length > 0 && uses.every((i) => i > guard && i < guard + 5), `${hook} only inside the guard`);
+    assert.ok(uses.length > 0 && uses.every((i) => i > guard && i < end), `${hook} only inside the guard`);
   }
 });
 
