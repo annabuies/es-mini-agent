@@ -33,7 +33,7 @@ set -euo pipefail
 # shasum is Perl: an unsupported inherited locale (e.g. LANG=C.UTF-8 over SSH) makes it panic.
 export LC_ALL=C LANG=C
 
-INSTALLER_VERSION="2026.11.09-1"
+INSTALLER_VERSION="2026.12.16-1"
 RELAY_VERSION="v1.21.3"
 TAR_NAME="mediamtx_${RELAY_VERSION}_darwin_arm64.tar.gz"
 TAR_URL="https://github.com/bluenviron/mediamtx/releases/download/${RELAY_VERSION}/${TAR_NAME}"
