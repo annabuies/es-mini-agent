@@ -121,8 +121,8 @@ boot_obs_plugin() {  # <name>: the two places install.sh looks
   [ -e "$HOME/Library/Application Support/obs-studio/plugins/$1.plugin" ] || [ -e "$BOOT_SYS_PLUGINS/$1.plugin" ]
 }
 
-boot_autorestart_on() {
-  [ "$(pmset -g 2>/dev/null </dev/null | awk '/^ *autorestart/{print $2}')" = 1 ]
+boot_autorestart_on() {  # exact key: macOS also lists autorestartatconnect, which a prefix match read as "1 1"
+  [ "$(pmset -g 2>/dev/null </dev/null | awk '$1 == "autorestart" {print $2; exit}')" = 1 ]
 }
 
 boot_reach() { curl -sS --max-time 10 -o /dev/null "$1" </dev/null >/dev/null 2>&1; }

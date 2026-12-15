@@ -233,7 +233,7 @@ preflight() {
   done
 
   fv="$(fdesetup status 2>/dev/null | head -1 || true)"
-  ar="$(pmset -g 2>/dev/null | awk '/^ *autorestart/{print $2}' || true)"
+  ar="$(pmset -g 2>/dev/null | awk '$1 == "autorestart" {print $2; exit}' || true)"  # exact key, not autorestartatconnect
   fv="${fv%.}"; fv="${fv#FileVault is }"
   info "FileVault: ${fv:-unknown}. Auto-restart after power loss: ${ar:-unknown}"
   if [ "${ar:-}" != "1" ]; then warn "auto-restart is off. Advice (needs the Mac password): sudo pmset -a autorestart 1"; fi
