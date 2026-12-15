@@ -125,7 +125,7 @@ SUDO_STUB=1 exec "$(dirname "$0")/pmset" "$@"
 
 const PMSET = `#!/bin/bash
 S="$FAKE_STATE"
-if [ "$1" = -g ]; then printf ' autorestart          %s\\n' "$(cat "$S/autorestart" 2>/dev/null || echo 1)"; exit 0; fi
+if [ "$1" = -g ]; then printf ' autorestartatconnect %s\\n autorestart          %s\\n' "$(cat "$S/autorestartatconnect" 2>/dev/null || echo 1)" "$(cat "$S/autorestart" 2>/dev/null || echo 1)"; exit 0; fi
 echo "pmset $* sudo=\${SUDO_STUB:-0}" >> "$S/calls.log"
 [ "$SUDO_STUB" = 1 ] && [ "$*" = "-a autorestart 1" ] || exit 1
 echo 1 > "$S/autorestart"

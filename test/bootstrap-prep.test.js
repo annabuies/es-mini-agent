@@ -201,6 +201,23 @@ test('--check on a prepared Mini: exit 0, also when the agent is already there',
   assert.deepEqual(installs(sb), []);
 });
 
+test('--check reads only the autorestart key: macOS also lists autorestartatconnect (Florence Mini, 2026-12-16)', SKIP, (t) => {
+  // Robbie's Mini: "autorestartatconnect 1" and "autorestart 1". The old prefix match read "1 1" and said missing.
+  const on = sandbox(t);
+  on.existingMini();
+  on.set('autorestartatconnect', '1'); on.set('autorestart', '1');
+  const a = on.run(['--check']);
+  assert.equal(a.code, 0, a.out);
+  line(a.out, 'ok', 'starts again after a power cut');
+  // The other key never stands in for autorestart: autorestart 0 stays missing.
+  const off = sandbox(t);
+  off.existingMini();
+  off.set('autorestartatconnect', '1'); off.set('autorestart', '0');
+  const b = off.run(['--check']);
+  line(b.out, 'missing', 'starts again after a power cut');
+  assert.deepEqual(sudoCalls(off), []);
+});
+
 test('--check refuses --code and --rollback without using them', SKIP, (t) => {
   for (const args of [['--check', '--code', CODE], ['--code', CODE, '--check'], ['--check', '--rollback']]) {
     const sb = sandbox(t);
