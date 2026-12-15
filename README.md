@@ -29,6 +29,7 @@ Core + optional env vars:
 | `OBS_SOURCES`        | no       | `cam1,cam2`                   | optional — enables real OBS control; omit for demo mode |
 | `OBS_RECORD_DIR`     | no       | `~/es-mini-obs-recordings`    | optional in demo mode; required when `OBS_SOURCES` is set |
 | `MASTER_RECORD`      | no       | `1`                           | defaults to `1` when `OBS_SOURCES` is set; use `0` to disable the OBS main recording rollback |
+| `AUDIO_MICS`         | no       | unset = `Mic 1,Mic 2,Mic 3,Mic 4` | the OBS mic inputs this room has, comma-separated in track order (The Florence: `Mic 1,Mic 2`); the mic check and the post-stop audio check look only at these. 1-4 names; anything else falls back to the four, with a WARN at start |
 | `AUDIO_SPLIT`        | no       | `1` with master recording     | split confirmed master audio tracks; use `0` to keep the master but skip mic files |
 | `POWER_STRIP_URL`    | no       | `http://172.16.1.40`          | Digital Loggers Pro 10 (`studio-power`); unset → `power` op answers `power_unconfigured` |
 | `POWER_STRIP_USER` / `POWER_STRIP_PASS` | no | `(empty)`             | strip digest login; lives only in the live plist on this Mini, never in git |

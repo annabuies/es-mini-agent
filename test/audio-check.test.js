@@ -5,7 +5,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { analyzeMeters, createAudioMonitor, evaluateAudio, meterFrame, readAudioSettings, signalFromFrames } = require('../audio-check');
+const { analyzeMeters, createAudioMonitor, evaluateAudio, meterFrame, parseMicList, readAudioSettings, signalFromFrames } = require('../audio-check');
 
 const MICS = ['Mic 1', 'Mic 2', 'Mic 3', 'Mic 4'];
 
@@ -147,7 +147,7 @@ function scriptedObs(state) {
         this.requests.push(type);
         const ok = (responseData) => ({ requestStatus: { result: true }, responseData });
         const n = data && data.inputName ? Number(String(data.inputName).slice(-1)) : 0;
-        if (type === 'GetInputList') return ok({ inputs: MICS.map((inputName) => ({ inputName })) });
+        if (type === 'GetInputList') return ok({ inputs: (state.inputs || MICS).map((inputName) => ({ inputName })) });
         if (type === 'GetInputMute') return ok({ inputMuted: !!(state.muted && state.muted[data.inputName]) });
         if (type === 'GetInputVolume') return ok({ inputVolumeMul: 1, inputVolumeDb: 0 });
         if (type === 'GetInputAudioTracks') { const t = {}; for (let i = 1; i <= 6; i += 1) t[String(i)] = i === n; return ok({ inputAudioTracks: t }); }
@@ -441,4 +441,37 @@ test('C2 mic_check: read-only on its own client, closed after; refused while a t
   assert.equal((await createAudioMonitor({ createClient: scriptedObs({ down: true }).createClient, micCheckMs: 50, log: () => {}, warn: () => {} }).micCheck()).reason, 'obs_unreachable');
   const noMeters = await createAudioMonitor({ createClient: scriptedObs({ metersOff: true }).createClient, micCheckMs: 100, log: () => {}, warn: () => {} }).micCheck();
   assert.deepEqual([noMeters.ok, noMeters.reason], [false, 'meters_unavailable']);
+});
+
+// AUDIO_MICS (The Florence, 2026-12-16): a room with two mics. OBS has only Mic 1 and Mic 2.
+test('AUDIO_MICS: parseMicList keeps 1-4 trimmed names in order; anything else is null (the default four)', () => {
+  assert.deepEqual(parseMicList('Mic 1,Mic 2'), ['Mic 1', 'Mic 2']);
+  assert.deepEqual(parseMicList(' Mic 1 , Mic 2 ,, Mic 1 '), ['Mic 1', 'Mic 2']);
+  assert.deepEqual(parseMicList('Host,Guest,Mic 3,Mic 4'), ['Host', 'Guest', 'Mic 3', 'Mic 4']);
+  for (const bad of [undefined, null, '', ' , ', 'a,b,c,d,e', 'x'.repeat(65)]) assert.equal(parseMicList(bad), null, String(bad));
+});
+
+test('AUDIO_MICS: a two-mic room fails on the default four (Mic 3/4 missing) and is ok with micNames Mic 1, Mic 2', async () => {
+  const room = { inputs: ['Mic 1', 'Mic 2'], modes: { 'Mic 3': 'absent', 'Mic 4': 'absent' } };
+  const quiet = { log: () => {}, warn: () => {} };
+  const four = await createAudioMonitor({ createClient: scriptedObs(room).createClient, windowMs: 200, ...quiet }).check('idle');
+  assert.equal(four.level, 'fail');
+  assert.ok(four.mics['Mic 3'].codes.includes('mic_not_recorded'));
+  assert.ok(four.mics['Mic 4'].codes.includes('mic_not_recorded'));
+  const two = await createAudioMonitor({ createClient: scriptedObs(room).createClient, windowMs: 200, micNames: parseMicList('Mic 1,Mic 2'), ...quiet }).check('idle');
+  assert.equal(two.level, 'ok', JSON.stringify(two));
+  assert.deepEqual(Object.keys(two.mics), ['Mic 1', 'Mic 2']);
+  // A real fault on one of the two still shows: the setting narrows the list, it never mutes a mic.
+  const dead = await createAudioMonitor({ createClient: scriptedObs({ ...room, modes: { ...room.modes, 'Mic 2': 'zero' } }).createClient, windowMs: 200, micNames: ['Mic 1', 'Mic 2'], ...quiet }).check('idle');
+  assert.notEqual(dead.level, 'ok');
+  assert.ok(dead.mics['Mic 2'].codes.length > 0);
+});
+
+test('AUDIO_MICS: server.js passes the list to the idle/take check and caps the post-stop track count', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server.js'), 'utf8');
+  assert.ok(src.includes('const AUDIO_MICS = parseMicList(process.env.AUDIO_MICS);'));
+  const monitorLine = src.split('\n').find((l) => l.includes('createAudioMonitor({'));
+  assert.ok(monitorLine && monitorLine.includes('micNames: AUDIO_MICS || undefined'), monitorLine);
+  const analysisLine = src.split('\n').find((l) => l.includes('startMasterAudioAnalysis(masterPath'));
+  assert.ok(analysisLine && analysisLine.includes('maxTracks: AUDIO_MICS ? AUDIO_MICS.length : undefined'), analysisLine);
 });

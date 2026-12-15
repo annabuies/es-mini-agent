@@ -27,7 +27,7 @@ const { sampleDiskUsage } = require('./disk-usage');
 const { describePower, readPowerConfig, runPower } = require('./power');
 const { createRtspCapture, isRtspCamera, killOrphanedCaptures, rtspUrlForCamera } = require('./rtsp-capture');
 const { checkTake } = require('./take-health');
-const { createAudioMonitor, unknownAudio } = require('./audio-check');
+const { createAudioMonitor, unknownAudio, parseMicList, DEFAULT_MICS } = require('./audio-check');
 const { describeAudioHealth, startMasterAudioAnalysis } = require('./audio-health');
 const { offsetFromTiming } = require('./watch-rendition');
 const { compactAudio, createHeartbeatSlot, heartbeatStateJson } = require('./heartbeat-state');
@@ -35,7 +35,7 @@ const { compactAudio, createHeartbeatSlot, heartbeatStateJson } = require('./hea
 // Bumped by hand per release. This is the fastest way to tell what a remote
 // machine is actually running -- it comes back in `diag` even when OBS is
 // unreachable and even on a machine that has never self-updated.
-const AGENT_VERSION = '2026.12.16-1';
+const AGENT_VERSION = '2026.12.16-2';
 // Where self-update pulls new code from. Overridable for testing; the default is
 // the public repo, fetched with no credentials on purpose (see modules.txt).
 const REPO_RAW_BASE = process.env.REPO_RAW_BASE || 'https://raw.githubusercontent.com/annabuies/es-mini-agent/main';
@@ -146,6 +146,13 @@ const AUDIO_CHECK_MS = Math.max(5000, Number(process.env.AUDIO_CHECK_MS) || 6000
 const AUDIO_PREVIEW_MIN_MS = 20000;
 const AUDIO_METER_WINDOW_MS = Math.max(200, Number(process.env.AUDIO_METER_WINDOW_MS) || 1500);
 const AUDIO_TAKE_EVAL_MS = Math.max(500, Number(process.env.AUDIO_TAKE_EVAL_MS) || 10000);
+// The mics this room has (AUDIO_MICS="Mic 1,Mic 2"): the idle and take checks look only at
+// these, and the post-stop check reads only that many master tracks. Unset or invalid = the
+// default four (bench-1). An invalid value is logged at start, never silently ignored.
+const AUDIO_MICS = parseMicList(process.env.AUDIO_MICS);
+if (process.env.AUDIO_MICS !== undefined && !AUDIO_MICS) {
+  console.warn('[es-mini-agent] [audio] WARN AUDIO_MICS is not a usable list (1-4 names, comma-separated); checking the default ' + DEFAULT_MICS.join(', '));
+}
 // Post-take audio health (A3): stop waits at most this long for the file check of
 // the master's mic tracks; a longer take gets it in last_take and on its webhooks.
 const AUDIO_HEALTH_WAIT_MS = Math.max(0, Number.isFinite(Number(process.env.AUDIO_HEALTH_WAIT_MS)) && process.env.AUDIO_HEALTH_WAIT_MS !== '' ? Number(process.env.AUDIO_HEALTH_WAIT_MS) : 3000);
@@ -154,7 +161,7 @@ const AUDIO_HEALTH_WAIT_MS = Math.max(0, Number.isFinite(Number(process.env.AUDI
 const WATCH_AV_ADJUST_MS = Number(process.env.WATCH_AV_ADJUST_MS) || 0;
 const rtspCapture = createRtspCapture({ ffmpegBin: () => resolveFfmpegBin().bin });
 const audioMonitor = OBS_MODE_ACTIVE && AUDIO_CHECK_ENABLED
-  ? createAudioMonitor({ url: OBS_WS_URL, password: OBS_WS_PASSWORD, windowMs: AUDIO_METER_WINDOW_MS, takeEvalMs: AUDIO_TAKE_EVAL_MS })
+  ? createAudioMonitor({ url: OBS_WS_URL, password: OBS_WS_PASSWORD, windowMs: AUDIO_METER_WINDOW_MS, takeEvalMs: AUDIO_TAKE_EVAL_MS, micNames: AUDIO_MICS || undefined })
   : null;
 // The last take's post-stop audio file check, while it may still be running.
 let audioAnalysis = null;
@@ -1818,7 +1825,7 @@ async function handleOpCore(op, body) {
       // The master's mic tracks are checked alongside the camera files (A3). Stop waits
       // up to AUDIO_HEALTH_WAIT_MS for it; a longer take gets it in last_take and on
       // the master/mic webhooks once it is done.
-      const analysis = masterPath && OBS_RECORD_DIR ? startMasterAudioAnalysis(masterPath, { ffmpegBin: () => resolveFfmpegBin().bin, ffprobeBin: resolveFfprobeBin }) : null;
+      const analysis = masterPath && OBS_RECORD_DIR ? startMasterAudioAnalysis(masterPath, { ffmpegBin: () => resolveFfmpegBin().bin, ffprobeBin: resolveFfprobeBin, maxTracks: AUDIO_MICS ? AUDIO_MICS.length : undefined }) : null;
       // File health, not capture state, decides what the kiosk and the booking thread say.
       let check = null;
       if (OBS_RECORD_DIR) {
