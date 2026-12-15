@@ -31,8 +31,9 @@ const MAX_MICS = 4; // the master records tracks 1-4; audio-health reads at most
 /**
  * AUDIO_MICS (The Florence, 2026-12-16: two mics): the OBS audio input names this room
  * has, comma-separated, in track order ("Mic 1,Mic 2"). Trimmed, empties and repeats
- * dropped, at most 4, each at most 64 characters. Anything else (unset, empty, a name
- * over 64) returns null = the default four, so a typo never hides a mic silently.
+ * dropped, at most 4, each at most 64 characters, no ; | quotes or control characters.
+ * Anything else returns null = the default four (server.js WARNs when the key is set).
+ * Use the exact OBS input names ("Mic 1", "Mic 2"), in track order.
  */
 function parseMicList(raw) {
   if (raw === undefined || raw === null) return null;
@@ -40,7 +41,8 @@ function parseMicList(raw) {
   for (const part of String(raw).split(',')) {
     const name = part.trim();
     if (!name) continue;
-    if (name.length > 64) return null;
+    // A wrong separator or stray quotes ("Mic 1;Mic 2", '"Mic 1",...') is refused, not read as one odd name.
+    if (name.length > 64 || /[;|"'\u0000-\u001f]/.test(name)) return null;
     if (!names.includes(name)) names.push(name);
   }
   if (!names.length || names.length > MAX_MICS) return null;

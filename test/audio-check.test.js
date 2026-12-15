@@ -448,7 +448,7 @@ test('AUDIO_MICS: parseMicList keeps 1-4 trimmed names in order; anything else i
   assert.deepEqual(parseMicList('Mic 1,Mic 2'), ['Mic 1', 'Mic 2']);
   assert.deepEqual(parseMicList(' Mic 1 , Mic 2 ,, Mic 1 '), ['Mic 1', 'Mic 2']);
   assert.deepEqual(parseMicList('Host,Guest,Mic 3,Mic 4'), ['Host', 'Guest', 'Mic 3', 'Mic 4']);
-  for (const bad of [undefined, null, '', ' , ', 'a,b,c,d,e', 'x'.repeat(65)]) assert.equal(parseMicList(bad), null, String(bad));
+  for (const bad of [undefined, null, '', ' , ', 'a,b,c,d,e', 'x'.repeat(65), 'Mic 1;Mic 2', 'Mic 1|Mic 2', '"Mic 1","Mic 2"', "'Mic 1'", 'Mic\t1']) assert.equal(parseMicList(bad), null, String(bad));
 });
 
 test('AUDIO_MICS: a two-mic room fails on the default four (Mic 3/4 missing) and is ok with micNames Mic 1, Mic 2', async () => {
