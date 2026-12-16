@@ -26,6 +26,28 @@ const { ObsClient, EVENT_SUB_INPUT_VOLUME_METERS, EVENT_SUB_OUTPUTS } = require(
 const { readMicInput } = require('./evo-audio');
 
 const DEFAULT_MICS = ['Mic 1', 'Mic 2', 'Mic 3', 'Mic 4'];
+const MAX_MICS = 4; // the master records tracks 1-4; audio-health reads at most 4
+
+/**
+ * AUDIO_MICS (The Florence, 2026-12-16: two mics): the OBS audio input names this room
+ * has, comma-separated, in track order ("Mic 1,Mic 2"). Trimmed, empties and repeats
+ * dropped, at most 4, each at most 64 characters, no ; | quotes or control characters.
+ * Anything else returns null = the default four (server.js WARNs when the key is set).
+ * Use the exact OBS input names ("Mic 1", "Mic 2"), in track order.
+ */
+function parseMicList(raw) {
+  if (raw === undefined || raw === null) return null;
+  const names = [];
+  for (const part of String(raw).split(',')) {
+    const name = part.trim();
+    if (!name) continue;
+    // A wrong separator or stray quotes ("Mic 1;Mic 2", '"Mic 1",...') is refused, not read as one odd name.
+    if (name.length > 64 || /[;|"'\u0000-\u001f]/.test(name)) return null;
+    if (!names.includes(name)) names.push(name);
+  }
+  if (!names.length || names.length > MAX_MICS) return null;
+  return names;
+}
 const METER_WINDOW_MS = 1500;
 const TAKE_WINDOW_MS = 3000;
 const TAKE_EVAL_MS = 10000;
@@ -544,6 +566,7 @@ function createAudioMonitor(options) {
 
 module.exports = {
   DEFAULT_MICS,
+  parseMicList,
   LOW_PEAK_DB,
   analyzeMeters,
   createAudioMonitor,

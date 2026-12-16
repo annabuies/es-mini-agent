@@ -160,3 +160,13 @@ test('Take 1 replay: Mic 1 is flagged for its dead first 14.7 s; the 09-26 maste
   const ref = await analyzeMasterAudio(REF, {});
   assert.equal(ref.level, 'ok', describeAudioHealth(ref));
 });
+
+test('AUDIO_MICS: maxTracks 2 reads only the first two master tracks (a two-mic room; tracks 3-4 empty)', NEEDS_FFMPEG, async (t) => {
+  const dir = tmp(t);
+  const file = makeMaster(dir, 'two-mics.mp4', [voice(220, 0), voice(330, 1), '0', '0'], 6);
+  const all = await startMasterAudioAnalysis(file, {}).promise;
+  assert.equal(all.level, 'fail', 'the default reads all four and flags the empty tracks');
+  const two = await startMasterAudioAnalysis(file, { maxTracks: 2 }).promise;
+  assert.equal(two.tracks.length, 2);
+  assert.equal(two.level, 'ok', JSON.stringify(two));
+});
