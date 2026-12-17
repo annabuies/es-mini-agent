@@ -86,7 +86,7 @@ dd{margin:0}
 <h1>What are you setting up?</h1>
 <p class="resume" id="resume" hidden><a href="#mini">Continue</a></p>
 <nav class="paths" aria-label="Setups">
-<a href="#mini"><div><strong>New Mac mini</strong><span>8 short steps, about 45 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
+<a href="#mini"><div><strong>New Mac mini</strong><span>9 short steps, about 50 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 <a href="#ipad"><div><strong>Room iPad</strong><span>2 steps, about 10 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 <a href="#update"><div><strong>Update a Mini that is already set up</strong><span>1 step, about 5 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 </nav>
@@ -114,6 +114,8 @@ dd{margin:0}
 <li><label><input type="checkbox"> You have that user's Mac password</label></li>
 <li><label><input type="checkbox"> The password manager is open</label></li>
 <li><label><input type="checkbox"> Slack is open, to message me</label></li>
+<li><label><input type="checkbox"> The power strip for the lights: its address (numbers like 192.168.1.40), user name and password. No power strip in this room? Tick it.</label></li>
+<li><label><input type="checkbox"> How many mics this room has (I tell you)</label></li>
 </ul>
 <div class="fail"><span class="k">If you see something else</span><p>Something is missing? Message me before you start.</p></div>
 </section>
@@ -157,6 +159,15 @@ dd{margin:0}
 <div class="see"><span class="k">You should see</span><p>The camera picture, and Source Record in the filter list.</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me a photo of the OBS window.</p></div>
 </section>
+<section class="step" data-next="Done, next">
+<h3 tabindex="-1">One track per mic</h3>
+<p>The mic check reads Mic 1 from track 1, Mic 2 from track 2, and so on. Nothing else may be on those tracks.</p>
+<ol><li>In OBS, click <b>Edit</b>, then <b>Advanced Audio Properties</b>.</li>
+<li>In the Tracks boxes, tick only track 1 for <b>Mic 1</b>, only track 2 for <b>Mic 2</b>, and so on. Untick every track for anything that is not a room mic.</li>
+<li>Click <b>OBS</b>, then <b>Settings</b>, <b>Output</b>, the <b>Recording</b> tab. At Audio Track, tick one box per mic (two mics: 1 and 2 only). Press <b>OK</b>.</li></ol>
+<div class="see"><span class="k">You should see</span><p>Each mic with one tick, each on its own track. Write down the mic names in track order: you type them in the next step.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>Send me a screenshot of the Advanced Audio Properties window.</p></div>
+</section>
 <section class="step" data-next="I answered them, next">
 <h3 tabindex="-1">Run the same line again</h3>
 <p>Back in Terminal. Paste it, press <kbd>Return</kbd>.</p>
@@ -167,7 +178,8 @@ dd{margin:0}
 <div><dt>Folder OBS records into</dt><dd>Press <kbd>Return</kbd></dd></div>
 <div><dt>OBS WebSocket password</dt><dd>Usually not asked: it reads it from OBS. If it asks, type the password you just set.</dd></div>
 <div><dt>Camera web login</dt><dd>The user name you type to open a camera's settings page in a browser. Don't know it? Press <kbd>Return</kbd> and tell me. If you type a user name, it asks for the password next.</dd></div>
-<div><dt>Power strip</dt><dd>Press <kbd>Return</kbd> to skip</dd></div>
+<div><dt>Power strip for the room lights</dt><dd>Type its address. The numbers are enough, like <b>192.168.1.40</b>: it adds http:// for you. Then its user name and password. No power strip in this room? Press <kbd>Return</kbd>.</dd></div>
+<div><dt>Mics in OBS</dt><dd>Type the mic names in track order, with commas, like <b>Mic 1,Mic 2</b>. Four mics (Mic 1 to Mic 4)? Press <kbd>Return</kbd>.</dd></div>
 <div><dt>Type yes and press Return</dt><dd>Type <b>yes</b></dd></div>
 </dl>
 <p><b>Paste the code only into Terminal.</b> Not into email or a note. Cover it before you take a screenshot.</p>
@@ -176,8 +188,8 @@ dd{margin:0}
 <section class="step" data-next="It says DONE">
 <h3 tabindex="-1">Check it worked</h3>
 <p>Look at the last lines in Terminal.</p>
-<div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". Tell me, and I check that the room shows online.</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window, with the setup code covered.</p></div>
+<div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". In the report above it: "uploads: on", "lights: power strip http://" and the address, and "mics:" with the names you typed. Tell me, and I check that the room shows online and turn on the lights for its bookings.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>"uploads: missing", or "lights: missing" when the room has a power strip, or "not usable"? Run the line again with no code (the Update a Mini steps) and send me the report. Anything else: send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window, with the setup code covered.</p></div>
 </section>
 </div>
 
@@ -211,14 +223,14 @@ dd{margin:0}
 <p>It installs nothing new on the Mac. Only when nothing is booked in that room for the next 30 minutes. On the Mini, open Terminal, paste, press <kbd>Return</kbd>.</p>
 <div class="copy"><code id="c-update">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-update">Copy</button></div>
 <p>If it says "Type yes and press Return", type <b>yes</b>.</p>
-<div class="see"><span class="k">You should see</span><p>The last lines say "DONE", with agent "SUCCESS" or "ALREADY INSTALLED (no change)".</p></div>
+<div class="see"><span class="k">You should see</span><p>The last lines say "DONE", with agent "SUCCESS" or "ALREADY INSTALLED (no change)". The report also says "uploads: on", "lights:" and "mics:".</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window, with the setup code covered.</p></div>
 </section>
 </div>
 
 <div class="done" id="done" hidden>
 <h3 id="done-title">Done</h3>
-<p data-done="mini">Tell me it says DONE. I check that the room shows online.</p>
+<p data-done="mini">Tell me it says DONE. I check that the room shows online, and turn on the lights for its bookings.</p>
 <p data-done="ipad">Tell me the iPad is on the waiting screen.</p>
 <p data-done="update">Nothing else to do.</p>
 <a href="#">Set up something else</a>

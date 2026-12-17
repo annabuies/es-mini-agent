@@ -130,3 +130,21 @@ test('the page\'s address is the one the /install/mini route answers', { skip: !
   assert.ok(boot.includes(`BOOT_REPO_URL="${INSTALL_MINI_REPO}"`));
   assert.equal(installTarget('v2026.11.09-1'), `${INSTALL_MINI_REPO}/releases/download/v2026.11.09-1/bootstrap.sh`);
 });
+
+test('the page and the starter say the same thing about uploads, lights and mics (The Florence, 2026-12-17)', () => {
+  const boot = fs.readFileSync(path.join(__dirname, '..', 'bootstrap.sh'), 'utf8');
+  // the questions the page lists, in the starter's own words
+  assert.ok(boot.includes('Power strip for the room lights: its address (like 192.168.1.40)'));
+  assert.ok(boot.includes('Mics in OBS, in track order, with commas (like Mic 1,Mic 2)'));
+  assert.ok(html.includes('<dt>Power strip for the room lights</dt>') && html.includes('<dt>Mics in OBS</dt>'));
+  // the report lines the page tells people to look for are the ones the starter prints
+  for (const line of ['uploads: on', 'lights: power strip http://', 'mics:', 'uploads: missing', 'lights: missing', 'not usable']) {
+    assert.ok(html.includes(line), `page: ${line}`);
+  }
+  assert.match(boot, /^uploads: \$CHK_UP$/m);
+  assert.match(boot, /^lights: \$CHK_LIGHTS$/m);
+  assert.match(boot, /^mics: \$CHK_MICS$/m);
+  assert.ok(boot.includes('CHK_LIGHTS="power strip $pv"') && boot.includes('CHK_UP="on (') && boot.includes('CHK_UP="missing:') && boot.includes('CHK_LIGHTS="missing:') && boot.includes('CHK_LIGHTS="not usable:'));
+  // no yes gate before the power strip any more
+  assert.doesNotMatch(boot, /Type yes to set it up now/);
+});

@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { createUploadQueue, resolveFfmpegBin, resolveFfprobeBin } = require('./upload-queue');
-const { runMultipartUploadTest, signS3Request } = require('./storage-upload');
+const { defaultAwsEndpoint, runMultipartUploadTest, signS3Request } = require('./storage-upload');
 const { createCredentialsProvider } = require('./aws-creds');
 const { runSelfUpdate, getVersionBlock } = require('./self-update');
 const { fetchDocs } = require('./fetch-docs');
@@ -118,7 +118,10 @@ const AUDIO_SPLIT = MASTER_RECORD && process.env.AUDIO_SPLIT !== '0';
 const STORAGE_ACCESS_KEY_ID = process.env.S3_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || '';
 const STORAGE_SECRET_ACCESS_KEY = process.env.S3_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || '';
 const STORAGE_BUCKET = process.env.S3_BUCKET || process.env.R2_BUCKET || '';
-const STORAGE_ENDPOINT = process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || '';
+const STORAGE_ENDPOINT = process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || defaultAwsEndpoint(process.env);
+if (STORAGE_ENDPOINT && !process.env.S3_ENDPOINT && !process.env.R2_ENDPOINT) {
+  console.log(`[es-mini-agent] uploads: S3_ENDPOINT not set; using ${STORAGE_ENDPOINT} (from S3_REGION)`);
+}
 const EXPLICIT_STORAGE_REGION = process.env.S3_REGION || '';
 const AWS_ROLE_ARN = process.env.AWS_ROLE_ARN || '';
 const STORAGE_REGION = resolveRegion(EXPLICIT_STORAGE_REGION, STORAGE_ENDPOINT);

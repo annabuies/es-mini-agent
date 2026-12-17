@@ -83,10 +83,26 @@ test('agent without POWER_STRIP_URL answers power_unconfigured and still starts'
   assert.deepEqual(await postAgent(port, 'power', { action: 'status' }), { ok: false, action: 'status', reason: 'power_unconfigured' });
   assert.deepEqual(await postAgent(port, 'power', { action: 'on', outlets: ['lights'] }), { ok: false, action: 'on', reason: 'power_unconfigured' });
   assert.deepEqual((await postAgent(port, 'diag')).power, {
-    configured: false, auth: 'none',
+    configured: false, address: 'missing', auth: 'none',
     outlets: { router: 1, poe: 2, mini: 3, lights: 4, evo: null, nas: null },
     switchable: ['lights'], rejected: [], health: null,
   });
+});
+
+test('agent with POWER_STRIP_URL typed as a bare address (no http://) still reaches the strip (The Florence, 2026-12-17)', { timeout: 10000 }, async (t) => {
+  const dli = createFakeDli();
+  const dliPort = await listen(dli.server);
+  t.after(() => close(dli.server));
+  const { port } = await startAgent(t, {
+    POWER_STRIP_URL: `127.0.0.1:${dliPort}`,
+    POWER_STRIP_USER: dli.username,
+    POWER_STRIP_PASS: dli.password,
+  });
+  const diag = (await postAgent(port, 'diag')).power;
+  assert.equal(diag.configured, true);
+  assert.equal(diag.address, 'set');
+  const status = await postAgent(port, 'power', { action: 'status' });
+  assert.equal(status.ok, true, JSON.stringify(status));
 });
 
 test('agent samples strip health read-only and reports it in diag and the heartbeat', { timeout: 10000 }, async (t) => {

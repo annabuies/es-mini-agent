@@ -204,6 +204,7 @@ test('describePower reports config without secrets', () => {
   const described = describePower(config);
   assert.deepEqual(described, {
     configured: true,
+    address: 'set',
     auth: 'configured',
     outlets: { router: 1, poe: 2, mini: 3, lights: 4, evo: null, nas: null },
     switchable: ['lights'],
@@ -211,8 +212,22 @@ test('describePower reports config without secrets', () => {
   });
   assert.doesNotMatch(JSON.stringify(described), /secret-/);
   assert.deepEqual(describePower(readPowerConfig({})), {
-    configured: false, auth: 'none', outlets: { ...OUTLET_MAP }, switchable: ['lights'], rejected: [],
+    configured: false, address: 'missing', auth: 'none', outlets: { ...OUTLET_MAP }, switchable: ['lights'], rejected: [],
   });
+});
+
+test('POWER_STRIP_URL typed as a bare address gets http:// (The Florence, 2026-12-17); https and junk say not_usable', () => {
+  for (const raw of ['192.168.1.250', ' 192.168.1.250 ', 'http://192.168.1.250/', '192.168.1.250:8080']) {
+    const c = readPowerConfig({ POWER_STRIP_URL: raw });
+    assert.equal(c.baseUrl, raw.includes('8080') ? 'http://192.168.1.250:8080' : 'http://192.168.1.250', raw);
+    assert.equal(describePower(c).address, 'set');
+  }
+  for (const raw of ['https://192.168.1.250', 'ftp://192.168.1.250', 'http://', '::::']) {
+    const c = readPowerConfig({ POWER_STRIP_URL: raw });
+    assert.equal(c.baseUrl, null, raw);
+    assert.equal(describePower(c).address, 'not_usable', raw);
+    assert.equal(describePower(c).configured, false);
+  }
 });
 
 test('end to end against a fake Pro 10: digest auth, CSRF-gated PUT, outlet 4 = relay index 3', async (t) => {
