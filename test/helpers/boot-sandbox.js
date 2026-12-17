@@ -17,7 +17,7 @@ const STAMP = path.join(projectDir, 'scripts', 'stamp-bootstrap.sh');
 const onMac = process.platform === 'darwin';
 const SKIP = { skip: !onMac && 'needs macOS (plutil, PlistBuddy, BSD tar)' };
 
-const V = '2026.11.09-1';
+const V = '2026.12.16-2';
 const COMMIT = '20230f20fdd3345451e947e907b26455daed787b';
 const TAR_SHA = 'a62d02a7d2d1a1c24f61383f5361a42f1a7a22c87da969af4f09addf8ab3c802';
 const CODE = 'K7QP-4M2X';
@@ -125,7 +125,7 @@ SUDO_STUB=1 exec "$(dirname "$0")/pmset" "$@"
 
 const PMSET = `#!/bin/bash
 S="$FAKE_STATE"
-if [ "$1" = -g ]; then printf ' autorestart          %s\\n' "$(cat "$S/autorestart" 2>/dev/null || echo 1)"; exit 0; fi
+if [ "$1" = -g ]; then printf ' autorestartatconnect %s\\n autorestart          %s\\n' "$(cat "$S/autorestartatconnect" 2>/dev/null || echo 1)" "$(cat "$S/autorestart" 2>/dev/null || echo 1)"; exit 0; fi
 echo "pmset $* sudo=\${SUDO_STUB:-0}" >> "$S/calls.log"
 [ "$SUDO_STUB" = 1 ] && [ "$*" = "-a autorestart 1" ] || exit 1
 echo 1 > "$S/autorestart"

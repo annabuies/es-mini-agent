@@ -142,7 +142,7 @@ echo "brew $*" >> "$FAKE_STATE/calls.log"
 exit 1
 `,
   pmset: `#!/bin/sh
-printf 'System-wide power settings:\\nCurrently in use:\\n autorestart          1\\n sleep                0\\n'
+printf 'System-wide power settings:\\nCurrently in use:\\n autorestartatconnect 1\\n autorestart          1\\n sleep                0\\n'
 `,
   fdesetup: `#!/bin/sh
 echo "FileVault is Off."
@@ -599,6 +599,17 @@ test('(f) v2 --dry-run verifies everything and writes nothing', SKIP, async () =
     assert.doesNotMatch(r.calls, /launchctl (un)?load|brew/);
     assert.deepEqual(fs.readdirSync(sb.tmp), []);
     noSecrets(r.out);
+  } finally { await sb.close(); }
+});
+
+test('v2 reads only the autorestart key: autorestartatconnect does not make it warn (Florence Mini, 2026-12-16)', SKIP, async () => {
+  // The pmset stub lists "autorestartatconnect 1" before "autorestart 1", as macOS does.
+  const sb = await sandbox();
+  try {
+    const r = await sb.run(V2, ['--dry-run'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Auto-restart after power loss: 1(\n|$)/m);
+    assert.doesNotMatch(r.out, /auto-restart is off/);
   } finally { await sb.close(); }
 });
 
