@@ -17,7 +17,7 @@ const STAMP = path.join(projectDir, 'scripts', 'stamp-bootstrap.sh');
 const onMac = process.platform === 'darwin';
 const SKIP = { skip: !onMac && 'needs macOS (plutil, PlistBuddy, BSD tar)' };
 
-const V = '2026.12.16-2';
+const V = '2026.12.25-1';
 const COMMIT = '20230f20fdd3345451e947e907b26455daed787b';
 const TAR_SHA = 'a62d02a7d2d1a1c24f61383f5361a42f1a7a22c87da969af4f09addf8ab3c802';
 const CODE = 'K7QP-4M2X';

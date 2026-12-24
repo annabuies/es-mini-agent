@@ -68,7 +68,7 @@ function compactAudio(block, options) {
  * The heartbeat state object from the agent's cached samples (never I/O).
  * inputs: { recording, paused, uploadsQueued, masterActive, cameraReachability,
  *           diskUsage, powerHealth, audio (full or compact block), webhookPending,
- *           previewCamera }
+ *           previewCamera, remoteAccess }
  * webhook_pending (A8) is omitted when nothing is pending (the cloud alerts on
  * count > 0 only); else { count, oldest_age_s } plus gave_up when any gave up.
  */
@@ -106,6 +106,8 @@ function buildHeartbeatState(inputs, options) {
     // when no preview overlay is active. Pure: the agent hands in its cached value.
     preview_camera: Number.isInteger(i.previewCamera) && i.previewCamera >= 1 && i.previewCamera <= 3 ? i.previewCamera : null,
   };
+  // Remote access state from the watcher's cache; absent on a Mini never set up.
+  if (typeof i.remoteAccess === 'string' && i.remoteAccess) out.remote_access = i.remoteAccess.slice(0, 16);
   const wp = i.webhookPending;
   if (wp && Number.isFinite(wp.count) && wp.count > 0) {
     out.webhook_pending = { count: wp.count, oldest_age_s: Number.isFinite(wp.oldest_age_s) ? wp.oldest_age_s : null };
@@ -116,13 +118,15 @@ function buildHeartbeatState(inputs, options) {
 
 /**
  * The JSON the Worker will see, kept under its 2048-byte cap: if a state ever
- * outgrows it, the mic routes go first (status keeps them), then the per-mic
+ * outgrows it, remote_access goes, then the mic routes (status keeps them), then the per-mic
  * detail (the audio level and codes stay).
  */
 function heartbeatStateJson(inputs, maxBytes) {
   const cap = Number.isFinite(maxBytes) ? maxBytes : HEARTBEAT_STATE_MAX_BYTES;
   let json = JSON.stringify(buildHeartbeatState(inputs));
   if (Buffer.byteLength(json) <= cap) return json;
+  // remote_access goes first: it must never push out what the heartbeat already carried.
+  if (inputs && inputs.remoteAccess) return heartbeatStateJson({ ...inputs, remoteAccess: null }, cap);
   const noRoute = buildHeartbeatState(inputs, { route: false });
   json = JSON.stringify(noRoute);
   if (Buffer.byteLength(json) <= cap) return json;

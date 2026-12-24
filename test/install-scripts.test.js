@@ -286,10 +286,10 @@ test('OBS writes no new log, or stops at another prompt: alert, and an old log i
   assert.match(other.out, /ALERT: OBS has not finished starting after 90 s and shows no Safe Mode dialog/);
 });
 
-test('agent release version is 2026.12.16-2 (server.js and package.json; relay ready wait)', () => {
+test('agent release version is 2026.12.25-1 (server.js and package.json; remote access)', () => {
   const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
-  assert.match(server, /const AGENT_VERSION = '2026\.12\.16-2';/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.16-2');
+  assert.match(server, /const AGENT_VERSION = '2026\.12\.25-1';/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.25-1');
 });
 
 test('modules.txt ships every local module server.js needs, followed through every require', () => {
@@ -305,6 +305,15 @@ test('modules.txt ships every local module server.js needs, followed through eve
   visit('server.js');
   assert.ok(seen.has('webhook-outbox.js') && seen.has('heartbeat-state.js'), 'Build 45 modules are reached');
   assert.deepEqual([...seen].filter((name) => !manifest.has(name)).sort(), []);
+});
+
+test('modules.txt lists every module server.js requires above server.js (self-update copies in list order)', () => {
+  const list = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8')
+    .split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+  const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
+  const required = [...server.matchAll(/require\(\s*['"]\.\/([A-Za-z0-9._-]+?)(?:\.js)?['"]\s*\)/g)].map((m) => m[1] + '.js');
+  assert.ok(required.includes('remote-access.js'));
+  assert.deepEqual(required.filter((name) => !(list.indexOf(name) >= 0 && list.indexOf(name) < list.indexOf('server.js'))), []);
 });
 
 test('modules.txt ships the Build 42 modules server.js requires', () => {

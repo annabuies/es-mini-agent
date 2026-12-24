@@ -9,6 +9,8 @@ One line in Terminal installs a fresh Mac mini or updates an existing one. Under
 
 **Never** use the old `bash <(curl …/main/install.sh)` one-liner, `update`, or self-update to switch runtimes. `main` is only what the `update` op would pull, and `update` is never queued (see Known limits).
 
+> **Proposed, not agreed yet:** allow one reviewed exception. `update` may be queued when `main` differs from what the Mini runs only by a reviewed change, bench-1 has taken it first, and nothing is booked. It is how [remote access](REMOTE-ACCESS.md) reaches a Mini without a visit. It still never switches runtimes.
+
 ---
 
 ## One line
@@ -203,12 +205,14 @@ Live, read-only: Worker version `266905e7-ccda-4330-9337-63106428d263` (2026-11-
 | Heartbeat version/commit | `server.js:2646-2647` sends `v=<AGENT_VERSION>` and `c=<update-state.json commit>`; the Worker PATCHes `agent_version`/`agent_commit` (`api/record.js:979-987`). The plan cited `:657-661`; at `477be4e` it is `:965-990`. | code |
 | `update` op | Still pulls GitHub `main` (`self-update.js`). It refuses while recording or uploading (`server.js:1413-1418`). **Never queue it.** It is not in the Worker allowlist, so only a manual SQL insert could queue it. | code |
 
+Proposed, not agreed yet: the "never queue" in the `update` row above is about unpinned code from `main`, not about the package install, where `update` does work ([REMOTE-ACCESS.md](REMOTE-ACCESS.md), "Self-update on a package-installed Mini").
+
 ## Known limits
 
 1. **The shared `RECORD_CONTROL_KEY`** is used by `bench-1` (set up before room keys) and by ops. A Mini set up with a code gets its **own** room key, and the Worker refuses the shared key for that building from then on (es-os-app `api/mini-enroll.js`, `api/record.js`). So **never redeem a code for a room whose Mini runs on the shared key**: that Mini stops taking commands until it is set up again. Rotating the shared key means re-running the installer on every Mini that uses it, with the new key in `ES_MINI_CONFIG` (mode 600; never on the command line).
 2. **Login policy.** A user LaunchAgent runs only while that user is logged in. After a power cut, `autorestart 1` boots the Mini, but recording resumes only after login (FileVault off + automatic login, or a person). The installer reports FileVault and auto-restart; it never changes them.
 3. **TCC** as above.
-4. **`update` still pulls `main`.** Until it is redesigned, merge Mini PRs only after the package install is verified, and never queue `update`.
+4. **`update` still pulls `main`.** Until it is redesigned, merge Mini PRs only after the package install is verified, and never queue `update`. *Proposed, not agreed yet:* the exception under the title of this page. After an `update`, running the old release's installer again stops with "no longer matches the package".
 5. `install.sh` installs only Node and ffmpeg through Homebrew. Homebrew itself and the OBS app are installed by the one line's prep on a new Mini (`bootstrap.sh`), not by the long line. The OBS plugins, WebSocket and sources are always by hand (`SETUP-MAC-MINI.md`).
 
 ### One-line starter (2026-11-09)
