@@ -651,3 +651,10 @@ test('wiring: the HTTP route refuses remote_access even with the key', T, async 
 test('modules.txt ships remote-access.js', () => {
   assert.ok(fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8').split('\n').includes('remote-access.js'));
 });
+
+// A mistyped or cut-off checksum would only show up on a real Mini, as a failed download.
+test('the pinned checksum is a whole SHA-256: 64 lowercase hex characters', () => {
+  const { BOTTLE_SHA256 } = load();
+  assert.equal(BOTTLE_SHA256.length, 64);
+  assert.match(BOTTLE_SHA256, /^[0-9a-f]{64}$/);
+});
