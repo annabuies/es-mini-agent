@@ -54,6 +54,9 @@ test('--obs-launcher turns macOS session restore off so only the launcher starts
 // detected" and it waits at the dialog unless `fakeObs` says someone clicked.
 // `markers` maps a marker name to its age in seconds relative to boot
 // (negative = written before this boot).
+// A `running` OBS has its log named for its start, as OBS does (`logNamed`
+// seconds after it); `logWritten` sets that file's time, `log: null` leaves none.
+// `logs` adds other runs' logs: `named` and `written` are seconds from now.
 const LAUNCHER_ON_MAC = { skip: process.platform !== 'darwin' && 'needs BSD stat/date' };
 const OBS_BIN = '/Applications/OBS.app/Contents/MacOS/OBS';
 
@@ -62,7 +65,8 @@ function lstart(epoch) {
 }
 
 function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = false, fakeObs = 'auto', running = null,
-  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null, listing = null, timeout = 0 } = {}) {
+  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null, listing = null, timeout = 0,
+  extraLogs = [] } = {}) {
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-obsrun-'));
   const bin = path.join(home, 'bin');
@@ -85,11 +89,25 @@ function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = f
   fs.writeFileSync(oldLog, oldLogText || '08:00:00.000: Crash or unclean shutdown detected\n');
   fs.utimesSync(oldLog, boot - 7200, boot - 7200);
 
+  const writeLog = (named, written, text) => {
+    const name = execFileSync('/bin/date', ['-r', String(named), '+%Y-%m-%d %H-%M-%S']).toString().trim();
+    const f = path.join(logs, `${name}.txt`);
+    fs.writeFileSync(f, text);
+    fs.utimesSync(f, written, written);
+    return f;
+  };
+  for (const { named, written = named, text, mode } of extraLogs) {
+    const f = writeLog(now + named, now + written, text);
+    if (mode !== undefined) fs.chmodSync(f, mode);
+  }
+
   let obsPid = '';
+  let runningLog = '';
   if (running) {
     const trap = ignoreTerm ? "trap '' TERM; " : '';
     obsPid = execFileSync('/bin/sh', ['-c', `${trap}/bin/sleep 300 >/dev/null 2>&1 & echo $!`]).toString().trim();
-    fs.writeFileSync(path.join(logs, '2099-01-01 00-00-00.txt'), running.log);
+    const { startedAgo, log, logNamed = 1, logWritten } = running;
+    if (log !== null) runningLog = writeLog(now - startedAgo + logNamed, logWritten === undefined ? now : now + logWritten, log);
   }
   fs.writeFileSync(path.join(bin, 'pgrep'), `#!/bin/sh
 if [ "$2" = OBS ] && [ -n "$OBS_PID" ]; then
@@ -104,6 +122,10 @@ case "$2" in
   lstart=) if [ "$4" = 647 ]; then echo "$DOCK_LSTART"; else echo "$OBS_LSTART"; fi ;;
 esac
 `, { mode: 0o755 });
+  // The launcher has no business with any of these: keep the real ones out of reach.
+  for (const name of ['sudo', 'launchctl', 'defaults', 'chflags', 'chown', 'tailscale']) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "guard: ${name} called" >&2\nexit 1\n`, { mode: 0o755 });
+  }
   fs.writeFileSync(path.join(bin, 'sysctl'), `#!/bin/sh
 [ -n "$BOOT_SEC" ] || exit 1
 echo "{ sec = $BOOT_SEC, usec = 654321 } Mon Oct  5 09:00:00 2026"
@@ -147,7 +169,7 @@ cat "$f"
         PATH: `${sleepDir ? `${sleepDir}:` : ''}${bin}:/usr/bin:/bin`, HOME: home, FAKE_OBS: fakeObs,
         BOOT_SEC: noBootTime ? '' : String(boot),
         DOCK_LSTART: dockAgo === null ? '' : lstart(now - dockAgo),
-        OBS_PID: obsPid, OBS_LSTART: running ? lstart(now - running.startedAgo) : '', ...env,
+        RUNNING_LOG: runningLog, OBS_PID: obsPid, OBS_LSTART: running ? lstart(now - running.startedAgo) : '', ...env,
       },
     });
     const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.startsWith('run_')).sort() : []);
@@ -316,7 +338,7 @@ function sleepThatWrites(t, line) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'sleep'), `#!/bin/sh
 n=$(cat "${dir}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${dir}/n"
-[ $n -eq 3 ] && echo "${line}" >> "$HOME/Library/Application Support/obs-studio/logs/2099-01-01 00-00-00.txt"
+[ $n -eq 3 ] && echo "${line}" >> "$RUNNING_LOG"
 /bin/sleep 0.01
 `, { mode: 0o755 });
   return dir;
@@ -364,6 +386,118 @@ test('--recover clears a crash from this boot at any time of day, and never a st
   assert.deepEqual(closed.left, []);
   assert.equal(closed.opened.length, 1);
   assert.equal(closed.state.result, 'started');
+});
+
+// Audit r3 G1: the clock set back after an earlier OBS run stuck at the dialog, so
+// that run's log carries a later name and time than the running OBS's own.
+const HEALTHY = '00:00:09.100: Current Date/Time: x\n00:00:30.000: ==== Recording Start ===\n';
+const earlierStuck = (named) => ({ named, text: STUCK });
+const MODES = {
+  '--recover': { markers: { 'run_current': 78 }, bootAgo: 120, args: ['--recover'] },
+  'a cold login': { markers: { 'run_before-power-cut': -900, 'run_current': 78 }, bootAgo: 120 },
+};
+
+function leftRunning(r) {
+  assert.equal(r.alive, true, r.out);
+  assert.doesNotMatch(r.out, /requesting a clean stop|force quit/);
+  assert.deepEqual(r.opened, []);
+  assert.ok(r.left.includes('run_current'), 'its marker stays');
+  assert.deepEqual(r.archived, {});
+}
+
+for (const [mode, options] of Object.entries(MODES)) {
+  for (const [when, named] of [['still in the future', 1800], ['passed by the clock again', -5]]) {
+    test(`${mode}: an earlier stuck run's log ${when} does not get a recording OBS quit or reported stuck`, LAUNCHER_ON_MAC, () => {
+      const r = runLauncher({ ...options, running: { startedAgo: 45, log: HEALTHY }, extraLogs: [earlierStuck(named)] });
+      leftRunning(r);
+      assert.equal(r.state.result, 'already_ready');
+      assert.doesNotMatch(r.out + r.err, /ALERT/);
+    });
+  }
+
+  test(`${mode}: the clock set back again, so the running OBS's log is older than its start: left alone`, LAUNCHER_ON_MAC, () => {
+    const r = runLauncher({ ...options, running: { startedAgo: 45, log: HEALTHY, logWritten: -3600 }, extraLogs: [earlierStuck(1800)] });
+    leftRunning(r);
+    assert.equal(r.state.result, 'already_ready');
+  });
+
+  // No log: not opened yet, or deleted by OBS itself, which keeps 10 and drops the first by name.
+  for (const [what, log] of [['is still empty', ''], ['is not there', null]]) {
+    test(`${mode}: the running OBS's own log ${what}: another run's stuck log does not get it quit`, LAUNCHER_ON_MAC, () => {
+      leftRunning(runLauncher({ ...options, running: { startedAgo: 45, log }, extraLogs: [earlierStuck(1800)] }));
+    });
+  }
+
+  for (const [when, named] of [['still in the future', 1800], ['passed by the clock again', -5]]) {
+    test(`${mode}: a really stuck OBS is still recovered with an earlier stuck run's log ${when}`, LAUNCHER_ON_MAC, () => {
+      const r = runLauncher({
+        ...options, ignoreTerm: true, running: { startedAgo: 45, log: STUCK },
+        extraLogs: [earlierStuck(named), { named: -86400, text: HEALTHY }],
+      });
+      assert.equal(r.alive, false, r.out);
+      assert.equal(r.opened.length, 1);
+      assert.equal(r.state.result, 'force_quit_recovered');
+      assert.deepEqual(r.left, []);
+    });
+  }
+}
+
+test('a really stuck OBS that opened its log 20 s after it started is still recovered', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ ...MODES['a cold login'], running: { startedAgo: 45, log: STUCK, logNamed: 20 } });
+  assert.equal(r.alive, false, r.out);
+  assert.equal(r.state.result, 'recovered');
+});
+
+test('stuck logs named before OBS started or long after it, none of them its own: left alone', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({
+    ...MODES['--recover'], running: { startedAgo: 45, log: null },
+    extraLogs: [{ named: -600, written: -5, text: STUCK }, earlierStuck(1800)],
+  });
+  leftRunning(r);
+  assert.equal(r.state.result, 'stuck_dialog', 'with no log of its own the report reads the newest');
+});
+
+test('a stuck log of its own that carries a time before OBS started is no proof', LAUNCHER_ON_MAC, () => {
+  leftRunning(runLauncher({ ...MODES['--recover'], running: { startedAgo: 45, log: STUCK, logWritten: -3600 } }));
+});
+
+test('a recent log that cannot be read is no proof', LAUNCHER_ON_MAC, () => {
+  leftRunning(runLauncher({
+    ...MODES['--recover'], running: { startedAgo: 45, log: STUCK },
+    extraLogs: [{ named: -600, written: -5, text: STUCK, mode: 0o000 }],
+  }));
+});
+
+test('a log whose time cannot be read is no proof', LAUNCHER_ON_MAC, (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'es-stat-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Named 2000-01-01, so no other call of stat is changed.
+  fs.writeFileSync(path.join(dir, 'stat'), '#!/bin/sh\ncase "$3" in */2000-01-01*) exit 1 ;; esac\nexec /usr/bin/stat "$@"\n', { mode: 0o755 });
+  const noon = Math.floor(new Date(2000, 0, 1, 12).getTime() / 1000) - Math.floor(Date.now() / 1000);
+  leftRunning(runLauncher({ ...MODES['--recover'], running: { startedAgo: 45, log: STUCK }, extraLogs: [earlierStuck(noon)], sleepDir: dir }));
+});
+
+// The new log's name sorts before the stuck one's, as after a clock set back.
+test('no force quit when a log that is past startup shows up during the TERM wait', LAUNCHER_ON_MAC, (t) => {
+  const dir = realSleep(t);
+  fs.writeFileSync(path.join(dir, 'sleep'), `#!/bin/sh
+n=$(cat "${dir}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${dir}/n"
+[ $n -eq 3 ] && echo "00:00:09.000: Current Date/Time: x" > "$HOME/Library/Application Support/obs-studio/logs/2000-01-01 00-00-00.txt"
+/bin/sleep 0.01
+`, { mode: 0o755 });
+  const r = runLauncher({ ...MODES['a cold login'], ignoreTerm: true, running: { startedAgo: 45, log: STUCK }, sleepDir: dir });
+  assert.equal(r.alive, true, r.out);
+  assert.match(r.out, /requesting a clean stop/);
+  assert.match(r.out, /no longer proven stuck/);
+  assert.deepEqual(r.opened, []);
+  assert.equal(r.state.result, 'stuck_dialog');
+});
+
+test('mid-day, with no --recover: the report of a running OBS reads its own log, not an earlier stuck one', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ bootAgo: 9000, dockAgo: 7200, running: { startedAgo: 98, log: HEALTHY }, extraLogs: [earlierStuck(1800)] });
+  assert.equal(r.alive, true);
+  assert.equal(r.state.result, 'already_ready', r.out);
+  assert.doesNotMatch(r.out + r.err, /ALERT/);
 });
 
 test('cold login waits for the audio devices OBS uses, then opens OBS either way', LAUNCHER_ON_MAC, (t) => {

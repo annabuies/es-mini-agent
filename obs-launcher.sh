@@ -22,7 +22,8 @@ alert() { LAST_ALERT="$*"; log "ALERT: $*"; printf '%s [es-obs-launcher] ALERT: 
 # started once. Markers written since this boot mean OBS crashed or was
 # force-quit during this boot: they are left, so OBS shows its dialog. The
 # launcher only stops a running OBS when a cold-login macOS relaunch is proven
-# stuck at the dialog. An OBS that finished startup is never stopped.
+# stuck at the dialog (log_proves_dialog). In doubt it is left running: a stuck
+# OBS needs a click, a stopped recording is lost.
 # 23 Dec (Anna): if that proven dialog-blocked OBS ignores the normal quit, it is
 # force quit (it has not loaded its plugins, so it cannot be recording).
 #
@@ -72,7 +73,9 @@ write_state() {
 }
 
 # One launcher at a time (the login run and obs_recover). A lock from before this
-# boot, or whose process is gone, or older than 10 minutes, is taken over.
+# boot, or whose process is gone, or older than 10 minutes, is taken over. A clock
+# set forward moves the boot time too, so a step longer than the time from boot to
+# the lock takes over a live one.
 take_lock() {
   local held m boot now
   mkdir -p "$STATE_DIR" 2>/dev/null || return 0
@@ -250,22 +253,49 @@ obs_count() {
   printf '%s' "$((n))"
 }
 
-# The same single process, its log still at the dialog and never past it.
+# True if log $1 is named for the OBS started at $2 (epoch seconds). OBS names its
+# log with the local time it opens it, moments after it starts, and a later clock
+# change alters neither.
+log_of_start() {
+  local name="${1##*/}" named
+  named="$(date -j -f '%Y-%m-%d %H-%M-%S' "${name%.txt}" +%s 2>/dev/null || true)"
+  [[ -n "$named" ]] && (( named >= $2 - 2 && named <= $2 + 30 ))
+}
+
+# The one log proof behind both stops: is the OBS started at $1 at the dialog?
+# Its own log must be there, and it and every log written since OBS started must
+# show the dialog and nothing past it. The last log by name is not enough: after
+# the clock is set back, that can be an earlier run's.
+log_proves_dialog() {
+  local since=$(($1 - 2)) f m contents own=0
+  for f in "$OBS_LOG_DIR"/*.txt; do
+    [[ -f "$f" ]] || continue
+    m="$(mtime_epoch "$f")"
+    [[ -n "$m" ]] || return 1
+    if log_of_start "$f" "$1"; then
+      (( m < since )) || own=1
+    elif (( m < since )); then
+      continue
+    fi
+    contents="$(cat "$f" 2>/dev/null)" || return 1
+    [[ "$contents" == *"Crash or unclean shutdown detected"* ]] || return 1
+    [[ "$contents" != *"Current Date/Time:"* && "$contents" != *"launch selected"* ]] || return 1
+  done
+  (( own == 1 ))
+}
+
+# The same single process, still proven at the dialog.
 still_blocked() {
-  local pid="$1" started="$2" file contents
+  local pid="$1" started="$2"
   [[ "$(obs_count)" == 1 && "$(find_obs)" == "$pid" && "$(start_epoch "$pid")" == "$started" ]] || return 1
-  file="$(newest_log_since "$((started - 2))")"
-  [[ -n "$file" ]] || return 1
-  contents="$(cat "$file" 2>/dev/null)" || return 1
-  [[ "$contents" == *"Crash or unclean shutdown detected"* ]] || return 1
-  [[ "$contents" != *"Current Date/Time:"* && "$contents" != *"launch selected"* ]]
+  log_proves_dialog "$started"
 }
 
 # macOS may reopen OBS before this LaunchAgent. Recover only when an old marker
 # caused that new process to wait at the dialog. Its own marker is archived only
 # after the process exits; any other marker from this boot blocks recovery.
 recover_reopened_dialog() {
-  local pid="$1" started="$2" boot login now f m old=0 own=0 other=0 file contents i
+  local pid="$1" started="$2" boot login now f m old=0 own=0 other=0 i
   boot="$(boot_epoch)"
   login="$(login_epoch)"
   now="$(date +%s)"
@@ -289,16 +319,10 @@ recover_reopened_dialog() {
   # a crash since this boot: the log proof below is the same.
   (( own == 1 )) || return 1
   (( RECOVER == 1 || (old > 0 && other == 0) )) || return 1
-  [[ "$(obs_count)" == 1 ]] || return 1
 
   # Check twice so a person choosing Normal Mode while we inspect the log wins.
   for i in 1 2; do
-    [[ "$(find_obs)" == "$pid" && "$(start_epoch "$pid")" == "$started" ]] || return 1
-    file="$(newest_log_since "$((started - 2))")"
-    [[ -n "$file" ]] || return 1
-    contents="$(cat "$file" 2>/dev/null || true)"
-    [[ "$contents" == *"Crash or unclean shutdown detected"* ]] || return 1
-    [[ "$contents" != *"Current Date/Time:"* && "$contents" != *"launch selected"* ]] || return 1
+    still_blocked "$pid" "$started" || return 1
     (( i == 2 )) || sleep 2
   done
 
@@ -365,7 +389,8 @@ archive_all_markers() {
 }
 
 # Newest OBS log written at or after $1 (epoch seconds). OBS names its logs
-# "YYYY-MM-DD HH-MM-SS.txt", so the last one in C order is the newest.
+# "YYYY-MM-DD HH-MM-SS.txt", so the last one in C order is the newest, unless the
+# clock was set back. For the startup report only, never a reason to stop OBS.
 newest_log_since() {
   local f newest="" m
   for f in "$OBS_LOG_DIR"/*.txt; do
@@ -375,6 +400,16 @@ newest_log_since() {
   m="$(mtime_epoch "$newest")"
   [[ -n "$m" ]] && (( m >= $1 )) && printf '%s' "$newest"
   return 0
+}
+
+# The log the startup report reads for an OBS already running, started at $1: its
+# own by name; with none there, the newest written since it started.
+running_obs_log() {
+  local f own=""
+  for f in "$OBS_LOG_DIR"/*.txt; do
+    [[ -f "$f" ]] && log_of_start "$f" "$1" && own="$f"
+  done
+  if [[ -n "$own" ]]; then printf '%s' "$own"; else newest_log_since "$(($1 - 2))"; fi
 }
 
 # Every OBS log with its time and size. A line that was not in an earlier list is a
@@ -455,7 +490,7 @@ if [[ -n "$obs_pid" ]]; then
   else
     recovery_status=$?
     (( recovery_status == 1 )) || { write_state stuck_dialog; exit 1; }
-    watch_startup "OBS (pid $obs_pid)" newest_log_since "$(( ${obs_start:-$(date +%s)} - 2 ))" || { write_state "$WATCH_KIND"; exit 1; }
+    watch_startup "OBS (pid $obs_pid)" running_obs_log "${obs_start:-$(date +%s)}" || { write_state "$WATCH_KIND"; exit 1; }
     write_state already_ready
     exit 0
   fi

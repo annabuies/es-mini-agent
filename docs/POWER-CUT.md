@@ -7,7 +7,7 @@ Nothing here is proven on a real Mini yet.
 1. **At boot, before login:** `obs-preboot.sh` (LaunchDaemon `com.es.obs-preboot`, runs as the Mini's user, not root) moves OBS crash markers from before this boot into the archive. Nothing is deleted.
 2. **Only the launcher opens OBS:** the installer empties and locks both macOS "apps to reopen" lists.
 3. **At a cold login** the launcher waits for the audio devices OBS opened last time, then opens OBS anyway. The limit is 90 s of waiting, device listings included (about 95 s at most when macOS does not answer). The time is added up step by step, so if the Mac's clock jumps during the wait, OBS is not held closed and the wait does not end early (a jump forward of 5 s or less still counts as waiting).
-4. **If OBS is still at the Safe Mode question** at a cold login: normal quit, then force quit, only while its log shows it has not finished starting. Then one launch.
+4. **If OBS is still at the Safe Mode question** at a cold login: normal quit, then force quit, only while the logs show it has not finished starting (below). Then one launch.
 5. **The heartbeat reports it.**
 6. **A camera that comes back gets preset 1** (look `1`), that camera only.
 7. **If OBS still does not answer**, the op `obs_recover` runs the launcher again without a visit.
@@ -48,7 +48,7 @@ Answer: `{ ok: true, result }` or `{ ok: false, error }`.
 | `busy` | Another launcher run (the login one) is in progress; try again |
 | `failed` | Ran out of time, or OBS is open but does not answer. See `obs-launcher.log` on the Mini |
 
-The launcher's own proofs still apply: it never stops an OBS that finished starting. While it runs, the op `update` is refused (`obs_recover_running`).
+The launcher's own proofs still apply: before the normal quit, and again before a force quit, OBS's own log (found by its name, the time OBS opened it, up to 30 s after it started) and every log written since OBS started must show the Safe Mode question and nothing past it. A log that is past it, or cannot be read, leaves OBS running. While it runs, the op `update` is refused (`obs_recover_running`).
 
 ## Heartbeat
 
@@ -80,10 +80,11 @@ With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, p
 
 - FileVault on: the boot job cannot run before login; the launcher's force quit still covers it.
 - macOS 27's reopen list may need Full Disk Access for Terminal; the install report says so.
+- A stuck OBS is left for someone at the Mini when its logs cannot prove it. After the Mini's clock has been set back, that is while a healthy run's log still carries a time after this OBS started, or when OBS deleted its own new log (it keeps 10 and drops the first by name). It is also the case after a time zone change since OBS started.
 - Audio device names come from OBS's last logs, so the first boot after an install may not wait, and a replaced device is waited for (90 s) until old logs age out.
 - A device that is missing is named in `obs-launcher.log` and its state file, not in the heartbeat.
 - The EVO 8 keeps its gain, so nothing here touches gain.
-- A camera-only power cut under about a minute does not get preset 1 back. The check runs about every 60 s and a camera counts as gone only after two misses, so with the Mini still on, that camera stays at its home position until a shot is recalled. Between about one and two minutes it depends on when the checks fall; from about two minutes the cut is always noticed. When the Mini loses power too, every camera gets preset 1.
+- A camera-only power cut under about a minute does not get preset 1 back. The check runs about every 60 s and a camera counts as gone only after two misses, so with the Mini still on, that camera stays at its home position until a shot is recalled. Between about one and two minutes it depends on when the checks fall; from about two minutes the cut is always noticed. When the Mini loses power too, every camera in look 1 gets preset 1, unless a case in the table applies.
 - Two missed checks in a row in an idle room, for example a longer network blip, move that camera back to preset 1.
 - A recall that timed out on every camera counts as failed: a Start does not wait, although a camera may still have received it.
 - A camera that answers before it has finished homing may not hold the preset; a failed recall is not retried.
