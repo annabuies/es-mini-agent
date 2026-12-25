@@ -14,17 +14,20 @@ const IDLE = { outputActive: false, outputPaused: false };
 
 async function camera(t) {
   const recalls = [];
+  // A preset recall is answered after recallMs with recallStatus.
+  const cam = { recalls, recallMs: 0, recallStatus: 204, answeredAt: null };
   const server = http.createServer((req, res) => {
-    if (req.url.includes('poscall')) recalls.push(req.url.split('&').pop());
-    res.writeHead(204, { connection: 'close' });
-    res.end();
+    const reply = (status) => { res.writeHead(status, { connection: 'close' }); res.end(); };
+    if (!req.url.includes('poscall')) return reply(204);
+    recalls.push(req.url.split('&').pop());
+    setTimeout(() => { cam.answeredAt = Date.now(); reply(cam.recallStatus); }, cam.recallMs);
   });
   const port = await listen(server);
   let up = true;
   const down = async () => { if (up) { up = false; await close(server); } };
   const back = async () => { await new Promise((r) => server.listen(port, '127.0.0.1', r)); up = true; };
   t.after(down);
-  return { host: `127.0.0.1:${port}`, recalls, down, back };
+  return Object.assign(cam, { host: `127.0.0.1:${port}`, down, back });
 }
 
 async function room(t, { record = IDLE, looks = { 1: { cam1: 1, cam2: 1 }, 2: { cam1: 2, cam2: 2 } }, before, env = {} } = {}) {
@@ -125,4 +128,61 @@ test('agent: an op it does not know is answered unsupported, and nothing is run'
   assert.deepEqual(await agent.poll('reboot_everything', { look: '1' }, 5000), { ok: false, error: 'unsupported' });
   assert.equal(agent.worker.results.at(-1).ok, false);
   assert.equal(agent.obsRequests.length, before);
+});
+
+// Audit r1 F1: a take must not start while the comeback recall is still moving a camera.
+const startRecordAt = (agent) => (agent.obsRequests.find((r) => r.type === 'StartRecord') || {}).at;
+const slow = (ms, status = 204) => (cams) => cams.forEach((c) => { c.recallMs = ms; c.recallStatus = status; });
+const bothRecalled = (cams) => waitFor(() => cams[0].recalls.length && cams[1].recalls.length, 8000, 'the comeback recall');
+const answered = (cams) => Math.max(...cams.map((c) => c.answeredAt));
+
+for (const route of ['relay', 'http']) {
+  test(`agent: a ${route} Start during a comeback recall records only after the look settle time`, { timeout: 30000 }, async (t) => {
+    const { agent, cams } = await room(t, { before: slow(800), env: { LOOK_SETTLE_MS: '1500' } });
+    await bothRecalled(cams);
+    const body = { session_ref: 'f1' };
+    const out = await (route === 'relay' ? agent.poll('start', body) : agent.op('start', body));
+    assert.equal(out.recording, true);
+    assert.ok(startRecordAt(agent) - answered(cams) >= 1450, `StartRecord ${startRecordAt(agent) - answered(cams)} ms after the recall answer`);
+  });
+}
+
+test('agent: one camera of two answered ok: a Start still waits the settle time', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await room(t, { before: (c) => { slow(800)(c); c[1].recallStatus = 500; }, env: { LOOK_SETTLE_MS: '1500' } });
+  await bothRecalled(cams);
+  assert.equal((await agent.poll('start', { session_ref: 'f1' })).recording, true);
+  assert.ok(startRecordAt(agent) - answered(cams) >= 1450);
+});
+
+test('agent: every camera refused the comeback recall: a Start does not wait', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await room(t, { before: slow(500, 500), env: { LOOK_SETTLE_MS: '15000' } });
+  await bothRecalled(cams);
+  assert.equal((await agent.poll('start', { session_ref: 'f1' }, 6000)).recording, true);
+});
+
+test('agent: while a Start waits out a comeback, status and a person\'s look are answered at once and Stop stays behind it', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await room(t, { before: slow(500), env: { LOOK_SETTLE_MS: '4000' } });
+  await bothRecalled(cams);
+  const start = agent.worker.enqueue('start', { session_ref: 'f1' });
+  await waitFor(() => cams[0].answeredAt && cams[1].answeredAt, 8000, 'the recall answers');
+  assert.equal((await agent.poll('status', {}, 1500)).recording, false);
+  assert.equal((await agent.poll('look', { look: '2' }, 2500)).ok, true);
+  assert.equal(cams[0].recalls.at(-1), '2');
+  assert.equal(startRecordAt(agent), undefined, 'both were answered before the take began');
+  const stop = agent.worker.enqueue('stop');
+  await waitFor(() => agent.worker.resultFor(stop), 12000, 'the stop');
+  assert.equal(agent.worker.resultFor(start).result.recording, true);
+  const types = agent.obsRequests.map((r) => r.type).filter((type) => type === 'StartRecord' || type === 'StopRecord');
+  assert.deepEqual(types, ['StartRecord', 'StopRecord']);
+});
+
+test('agent: an op let in while a Start waits is finished before the take begins', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await room(t, { before: slow(500), env: { LOOK_SETTLE_MS: '1000' } });
+  await bothRecalled(cams);
+  agent.obsControl.delayMs = { GetStats: 3000 };
+  agent.worker.enqueue('start', { session_ref: 'f1' });
+  const diag = agent.worker.enqueue('diag');
+  await waitFor(() => startRecordAt(agent) && agent.worker.resultFor(diag), 12000, 'both');
+  const asked = agent.obsRequests.find((r) => r.type === 'GetStats').at;
+  assert.ok(startRecordAt(agent) - asked >= 2950, `StartRecord ${startRecordAt(agent) - asked} ms after diag asked OBS`);
 });

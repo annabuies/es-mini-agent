@@ -97,7 +97,10 @@ function createFakeObs(requests, control) {
         else if (type === 'StartStream') { if (control.rejectStart) result = false; else control.streaming = !control.refuseStart; }
         else if (type === 'StopStream') control.streaming = false;
         else if (type === 'CallVendorRequest') data = { responseData: { success: true } };
-        socket.write(frame({ op: 7, d: { requestType: type, requestId: packet.d.requestId, requestStatus: { result, code: result ? 100 : 600 }, responseData: data } }));
+        const reply = frame({ op: 7, d: { requestType: type, requestId: packet.d.requestId, requestStatus: { result, code: result ? 100 : 600 }, responseData: data } });
+        const late = control.delayMs && control.delayMs[type];
+        if (late) setTimeout(() => { if (!socket.destroyed) socket.write(reply); }, late);
+        else socket.write(reply);
       }
     });
   });

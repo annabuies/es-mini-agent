@@ -19,7 +19,7 @@ const { createCredentialsProvider } = require('./aws-creds');
 const { runSelfUpdate, getVersionBlock } = require('./self-update');
 const { fetchDocs } = require('./fetch-docs');
 const { runAudioEvo } = require('./evo-audio');
-const { executeLook, normalizeCameras, normalizeLooks } = require('./ptz');
+const { executeLook, lookSettleMs, normalizeCameras, normalizeLooks } = require('./ptz');
 const { probeCameras } = require('./cam-reach');
 const { createAutoStop } = require('./auto-stop');
 const { readGolden, restoreCameras, snapshotCameras, writeGolden } = require('./cam-settings');
@@ -1706,6 +1706,8 @@ async function handleOpCore(op, body) {
     if (!OBS_RECORD_DIR) {
       return { ok: false, reason: 'obs_misconfigured' };
     }
+    // A comeback recall may still be moving a camera: do not record it travelling.
+    if (comebackMoving) await waitForComebackCameras();
     const startingSources = activeSources.slice();
 
     let client;
@@ -2882,6 +2884,44 @@ function dispatchLookOffLoop(cmd, payload) {
   });
 }
 
+// A comeback recall that was really sent leaves its cameras travelling for the look
+// settle time. Only a Start waits that out (relay or HTTP, in handleOpCore). It is not
+// held on lookTail, so a person's look still runs at once.
+let comebackMoving = 0; // comeback recalls on the wire or still settling
+let comebackSettled = Promise.resolve();
+let startHeld = false; // true while a Start is waiting for them
+// A relay Start that has to wait does so off the poll loop, and these may run beside it.
+// Stop, cancel, pause and the rest stay behind it, in the order they were claimed.
+const HELD_START_OPS = new Set(['status', 'look', 'obs_recover', 'remote_access', 'preview_start', 'preview_stop', 'preview_cam1', 'preview_cam2', 'preview_cam3', 'diag', 'audio_check', 'mic_check']);
+let heldStart = null;
+let besideHeldStart = null; // the poll loop's last op run beside it
+
+function trackComebackRecall(recall) {
+  comebackMoving += 1;
+  const still = recall
+    // No camera answered ok: nothing is known to be travelling.
+    .then((result) => (Object.values(result.cameras || {}).includes('ok')
+      // settle_ms is absent when only some cameras answered ok.
+      ? sleep(lookSettleMs(result.settle_ms !== undefined ? result.settle_ms : process.env.LOOK_SETTLE_MS))
+      : null))
+    .catch(() => {})
+    .then(() => { comebackMoving -= 1; });
+  comebackSettled = Promise.all([comebackSettled, still]);
+}
+
+async function waitForComebackCameras() {
+  startHeld = true;
+  console.log('[es-mini-agent] [take] waiting for a camera that came back to reach its preset before recording');
+  try {
+    await comebackSettled;
+    // A person's look or a preview op let in during the wait finishes first.
+    while (lookPending > 0) await lookTail;
+    await besideHeldStart;
+  } finally {
+    startHeld = false;
+  }
+}
+
 function queueComebackLook(names) {
   lookPending += 1;
   lookTail = lookTail.then(async () => {
@@ -2889,10 +2929,12 @@ function queueComebackLook(names) {
       // Asked again after waiting in the queue.
       if (state.recording || state.paused || startInFlight || comeback.personRecent()) return;
       const map = state.looks['1'] || {};
-      await executeLook({
+      const recall = executeLook({
         cameras: state.cameras.filter((c) => names.includes(c.name)),
         looks: { 1: Object.fromEntries(names.filter((n) => Object.hasOwn(map, n)).map((n) => [n, map[n]])) },
       }, '1', { timeoutMs: 3000, credentials: PTZ_CREDENTIALS });
+      trackComebackRecall(recall);
+      await recall;
     } catch (e) {
       console.error('[es-mini-agent] camera comeback look error:', e && (e.message || e));
     } finally {
@@ -2947,6 +2989,7 @@ async function pollOnce() {
 
     lastCommandAt = Date.now();
     const payload = (cmd.payload && typeof cmd.payload === 'object') ? cmd.payload : {};
+    if (heldStart && !(startHeld && HELD_START_OPS.has(cmd.op))) await heldStart;
     if (cmd.op === 'look') {
       // A look waits on the cameras' HTTP answers (up to 3 s each). Run on the poll loop
       // it holds every command behind it, including the viewers' preview keepalives and
@@ -2966,8 +3009,17 @@ async function pollOnce() {
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
     if (lookPending > 0 && !LOOK_CONCURRENT_OPS.has(cmd.op)) await lookTail;
     const opStartedAt = Date.now();
-    const result = VALID_OPS.has(cmd.op) ? await handleOp(cmd.op, payload) : null;
-    return await postCommandResult(cmd, result, opStartedAt);
+    if (cmd.op === 'start' && comebackMoving) {
+      heldStart = handleOp(cmd.op, payload)
+        .then((result) => postCommandResult(cmd, result, opStartedAt))
+        .catch((e) => console.error('[es-mini-agent] relay: start error:', e && (e.stack || e.message || e)))
+        .finally(() => { heldStart = null; });
+      return 'command';
+    }
+    const run = VALID_OPS.has(cmd.op) ? handleOp(cmd.op, payload) : null;
+    // Never a start here: the held one would wait for itself.
+    if (startHeld && HELD_START_OPS.has(cmd.op)) besideHeldStart = Promise.resolve(run).catch(() => {});
+    return await postCommandResult(cmd, await run, opStartedAt);
   } catch (e) {
     // Network hiccup, DNS blip, JSON parse — never crash the process.
     console.error('[es-mini-agent] relay: poll error:', e && (e.stack || e.message || e));
