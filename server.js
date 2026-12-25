@@ -31,11 +31,12 @@ const { createAudioMonitor, unknownAudio, parseMicList, DEFAULT_MICS } = require
 const { describeAudioHealth, startMasterAudioAnalysis } = require('./audio-health');
 const { offsetFromTiming } = require('./watch-rendition');
 const { compactAudio, createHeartbeatSlot, heartbeatStateJson } = require('./heartbeat-state');
+const { createRemoteAccess } = require('./remote-access');
 
 // Bumped by hand per release. This is the fastest way to tell what a remote
 // machine is actually running -- it comes back in `diag` even when OBS is
 // unreachable and even on a machine that has never self-updated.
-const AGENT_VERSION = '2026.12.16-2';
+const AGENT_VERSION = '2026.12.25-1';
 // Where self-update pulls new code from. Overridable for testing; the default is
 // the public repo, fetched with no credentials on purpose (see modules.txt).
 const REPO_RAW_BASE = process.env.REPO_RAW_BASE || 'https://raw.githubusercontent.com/annabuies/es-mini-agent/main';
@@ -1464,16 +1465,29 @@ function cameraSummary(source, capture, verdict, rtsp) {
 // block is invisible on a demo machine, and a demo machine is exactly the kind we
 // most need to be able to fix remotely. There is nothing OBS-specific about
 // updating.
-async function performUpdate() {
-  const busyReason = () => {
-    if (state.recording) return 'recording';
-    // uploadQueue is null in demo mode / when storage is unconfigured.
-    const q = uploadQueue ? uploadQueue.status() : null;
-    if (q && (q.queued > 0 || q.active)) return 'uploading';
-    return null;
-  };
+// Why the Mini must not be disturbed right now, or null. Shared by `update` and
+// `remote_access` setup.
+function busyReason() {
+  if (state.recording || startInFlight) return 'recording';
+  if (state.paused) return 'paused';
+  // uploadQueue is null in demo mode / when storage is unconfigured.
+  const q = uploadQueue ? uploadQueue.status() : null;
+  if (q && (q.queued > 0 || q.active)) return 'uploading';
+  return null;
+}
 
-  const result = await runSelfUpdate({ projectDir: __dirname, repoRawBase: REPO_RAW_BASE, busyReason });
+// Remote access (op `remote_access`, relay queue only: never in VALID_OPS, so the HTTP
+// route answers not_found). The env knobs are for tests; the download is hash-pinned.
+const remoteAccess = createRemoteAccess({
+  buildingId: BUILDING_ID,
+  busyReason,
+  registryUrl: process.env.REMOTE_ACCESS_REGISTRY_URL,
+  platform: process.env.REMOTE_ACCESS_PLATFORM,
+});
+
+async function performUpdate() {
+  const reason = () => busyReason() || (remoteAccess.running() ? 'remote_access_running' : null);
+  const result = await runSelfUpdate({ projectDir: __dirname, repoRawBase: REPO_RAW_BASE, busyReason: reason });
 
   if (result.ok && result.updated) {
     // Exit AFTER the reply has gone out. The delay gives the poll loop's result
@@ -2697,6 +2711,8 @@ function heartbeatQuery(now = Date.now()) {
       previewCamera: previewCameraNumber(),
       // Undelivered upload_confirmed posts (A8; in memory, no I/O).
       webhookPending: uploadQueue ? uploadQueue.webhookPending() : null,
+      // Cached by the remote access watcher: no I/O.
+      remoteAccess: remoteAccess.heartbeatState(),
     });
     return '&hb=1&v=' + encodeURIComponent(AGENT_VERSION)
       + '&c=' + encodeURIComponent(version.commit || 'unknown')
@@ -2810,6 +2826,15 @@ function dispatchLookOffLoop(cmd, payload) {
   });
 }
 
+// Remote access waits on a download and on Tailscale, so it never runs on the poll loop
+// and nothing (a Start included) waits for it. The row is answered when it is done.
+function dispatchRemoteAccessOffLoop(cmd, payload) {
+  const startedAt = Date.now();
+  remoteAccess.handle(payload)
+    .then((result) => postCommandResult(cmd, result, startedAt))
+    .catch((e) => console.error('[es-mini-agent] relay: remote_access error:', e && (e.message || e)));
+}
+
 // Resolves 'command', 'idle' or 'error' so the loop can pick the next interval.
 async function pollOnce() {
   if (polling) return 'idle'; // network calls are async — belt-and-suspenders reentry guard
@@ -2845,6 +2870,10 @@ async function pollOnce() {
       // camera picks, for that long per tap (Robbie Nov 4: rapid preset taps blacked out
       // the preview). Looks still run one at a time, in order, just not on the loop.
       dispatchLookOffLoop(cmd, payload);
+      return 'command';
+    }
+    if (cmd.op === 'remote_access') {
+      dispatchRemoteAccessOffLoop(cmd, payload);
       return 'command';
     }
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
@@ -2920,6 +2949,7 @@ server.listen(PORT, () => {
     audioCheckTimer.unref();
     setTimeout(() => maybeAudioCheck('boot', 0), 500).unref();
   }
+  remoteAccess.start();
   refreshSources().catch(() => {});
   refreshCameraReachability().catch((e) => {
     console.warn('[es-mini-agent] camera reachability refresh failed:', e && (e.message || e));

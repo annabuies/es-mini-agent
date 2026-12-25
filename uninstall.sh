@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # es-mini-agent — uninstaller.
-# Stops the launchd job, removes the LaunchAgent plist, and kills any
-# cloudflared quick tunnel that was pointed at the agent. Does NOT delete
-# the project folder or the log files.
+# Stops the launchd job, removes the LaunchAgent plist, turns remote access off
+# (docs/REMOTE-ACCESS.md), and kills any cloudflared quick tunnel that was pointed
+# at the agent. Does NOT delete the project folder or the log files.
 
 set -euo pipefail
 
@@ -29,6 +29,28 @@ if [[ -f "$PLIST_PATH" ]]; then
   ok "Removed $PLIST_PATH"
 else
   info "Plist already gone."
+fi
+
+# Remote access (op remote_access) is its own launchd job: without the agent nothing
+# watches who is signed in, so it goes too. Does nothing on a Mini that never had it.
+RA_LABEL="com.es.remote-access"
+RA_PLIST="$HOME/Library/LaunchAgents/$RA_LABEL.plist"
+RA_DIR="$HOME/Library/Application Support/es-remote-access"
+if [[ -f "$RA_PLIST" || -d "$RA_DIR" ]]; then
+  info "Turning remote access off..."
+  if [[ -f "$RA_PLIST" ]]; then
+    launchctl unload "$RA_PLIST" >/dev/null 2>&1 || true
+  fi
+  if launchctl list "$RA_LABEL" >/dev/null 2>&1; then
+    launchctl remove "$RA_LABEL" >/dev/null 2>&1 || true
+  fi
+  rm -f "$RA_PLIST"
+  rm -rf "$RA_DIR"
+  if launchctl list "$RA_LABEL" >/dev/null 2>&1; then
+    warn "Remote access is STILL RUNNING. Run: launchctl remove $RA_LABEL"
+  else
+    ok "Remote access off. Also delete this machine in the Tailscale console."
+  fi
 fi
 
 # Remove the optional OBS launcher without stopping an OBS process that is
