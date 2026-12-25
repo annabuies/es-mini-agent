@@ -191,3 +191,16 @@ test('agent: an op let in while a Start waits is finished before the take begins
   const asked = agent.obsRequests.find((r) => r.type === 'GetStats').at;
   assert.ok(startRecordAt(agent) - asked >= 2950, `StartRecord ${startRecordAt(agent) - asked} ms after diag asked OBS`);
 });
+
+test('agent: a person\'s look let in while a Start waits is answered before the take begins', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await room(t, { before: slow(500), env: { LOOK_SETTLE_MS: '800' } });
+  await bothRecalled(cams);
+  agent.worker.enqueue('start', { session_ref: 'f1' });
+  await waitFor(() => cams.every((c) => c.answeredAt), 8000, 'the recall answers');
+  cams.forEach((c) => { c.recallMs = 2500; });
+  const look = agent.worker.enqueue('look', { look: '2' });
+  await waitFor(() => startRecordAt(agent) && agent.worker.resultFor(look), 12000, 'both');
+  assert.equal(cams[0].recalls.at(-1), '2');
+  assert.ok(startRecordAt(agent) >= Math.max(...cams.map((c) => c.answeredAt)), 'the take began with the look still on the wire');
+  assert.equal(agent.worker.resultFor(look).result.ok, true);
+});
