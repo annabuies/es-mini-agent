@@ -6,7 +6,7 @@
 // only decides whether to run it, and turns what it wrote into an answer:
 //   { ok: true, result: started | already_ready | recovered | force_quit_recovered }
 //   { ok: false, error: recording | paused | uploading | stuck_dialog | safe_mode |
-//                       not_found | launcher_too_old | busy | failed }
+//                       not_found | unsupported | busy | failed }
 
 const fs = require('fs');
 const os = require('os');
@@ -106,7 +106,7 @@ function createObsRecover({ busyReason, obsStatus, dir = defaultDir(), statePath
     let source = '';
     try { source = fs.readFileSync(script, 'utf8'); } catch (_) { /* never installed */ }
     // An older launcher ignores the argument and does its login run instead.
-    if (!source.includes('--recover')) return fail('launcher_too_old');
+    if (!source.includes('--recover')) return fail('unsupported');
 
     const startedAt = Date.now();
     log('[es-mini-agent] obs_recover: running the OBS launcher');

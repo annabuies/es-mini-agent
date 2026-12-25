@@ -46,7 +46,7 @@ test('busy, or OBS already ready or in a take: nothing runs', async (t) => {
 test('a launcher that is missing or has no --recover is not run', ON_MAC_OR_LINUX, async (t) => {
   for (const launcher of [null, 'echo ran >> "$(dirname "$0")/runs"\n']) {
     const s = setup(t, { launcher });
-    assert.deepEqual(await s.recover.handle(), { ok: false, error: 'launcher_too_old' });
+    assert.deepEqual(await s.recover.handle(), { ok: false, error: 'unsupported' });
     assert.equal(s.ran(), false);
   }
 });

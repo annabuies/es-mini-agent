@@ -2832,9 +2832,10 @@ async function refreshSources() {
 // Posts an op's result back to the relay. Resolves 'command' (or 'error' never: the
 // caller's catch covers a throw).
 async function postCommandResult(cmd, result, opStartedAt) {
+  // Unanswered, the row stays claimed and the app waits out its whole timeout.
   if (result == null) {
-    console.warn(`[es-mini-agent] relay: unknown op '${cmd.op}' (id=${cmd.id}) — skipping result post`);
-    return 'command';
+    console.warn(`[es-mini-agent] relay: unknown op '${cmd.op}' (id=${cmd.id})`);
+    result = { ok: false, error: 'unsupported' };
   }
   const postRes = await fetch(`${RECORD_POLL_URL}/api/record`, {
     method: 'POST',
@@ -2965,7 +2966,7 @@ async function pollOnce() {
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
     if (lookPending > 0 && !LOOK_CONCURRENT_OPS.has(cmd.op)) await lookTail;
     const opStartedAt = Date.now();
-    const result = await handleOp(cmd.op, payload);
+    const result = VALID_OPS.has(cmd.op) ? await handleOp(cmd.op, payload) : null;
     return await postCommandResult(cmd, result, opStartedAt);
   } catch (e) {
     // Network hiccup, DNS blip, JSON parse — never crash the process.

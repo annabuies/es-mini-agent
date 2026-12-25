@@ -41,7 +41,7 @@ Answer: `{ ok: true, result }` or `{ ok: false, error }`.
 | `recording`, `paused`, `uploading` | Refused, nothing run |
 | `stuck_dialog`, `safe_mode` | Someone has to answer OBS at the Mini |
 | `not_found` | OBS is not installed (or this is a machine without OBS) |
-| `launcher_too_old` | The installed launcher is missing or has no `--recover`: run the one-line update on the Mini |
+| `unsupported` | The installed launcher is missing or has no `--recover`: run the one-line update on the Mini. The agent also answers this to any relay op it does not know, and runs nothing |
 | `busy` | Another launcher run (the login one) is in progress; try again |
 | `failed` | Ran out of time, or OBS is open but does not answer. See `obs-launcher.log` on the Mini |
 

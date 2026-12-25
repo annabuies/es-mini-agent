@@ -118,3 +118,11 @@ test('agent obs_recover: relay only, off the poll loop, one run for two requests
   assert.deepEqual(h.runs(), ['--recover']);
   assert.doesNotMatch(fs.readFileSync(path.join(h.dir, 'env'), 'utf8'), /RECORD_CONTROL_KEY|fake-test-key/);
 });
+
+test('agent: an op it does not know is answered unsupported, and nothing is run', { timeout: 15000 }, async (t) => {
+  const agent = await startAgent(t, { obs: { record: IDLE }, env: { MASTER_RECORD: '1' } });
+  const before = agent.obsRequests.length;
+  assert.deepEqual(await agent.poll('reboot_everything', { look: '1' }, 5000), { ok: false, error: 'unsupported' });
+  assert.equal(agent.worker.results.at(-1).ok, false);
+  assert.equal(agent.obsRequests.length, before);
+});
