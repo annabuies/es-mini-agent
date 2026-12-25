@@ -35,4 +35,5 @@ heartbeat-state.js
 webhook-outbox.js
 auto-stop.js
 remote-access.js
+room-state.js
 server.js

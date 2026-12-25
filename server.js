@@ -32,6 +32,7 @@ const { describeAudioHealth, startMasterAudioAnalysis } = require('./audio-healt
 const { offsetFromTiming } = require('./watch-rendition');
 const { compactAudio, createHeartbeatSlot, heartbeatStateJson } = require('./heartbeat-state');
 const { createRemoteAccess } = require('./remote-access');
+const { createRoomState } = require('./room-state');
 
 // Bumped by hand per release. This is the fastest way to tell what a remote
 // machine is actually running -- it comes back in `diag` even when OBS is
@@ -1485,6 +1486,15 @@ const remoteAccess = createRemoteAccess({
   platform: process.env.REMOTE_ACCESS_PLATFORM,
 });
 
+// Heartbeat blocks `obs` and `iface`: sampled on timers, never on the poll path.
+const roomState = createRoomState({
+  obsVersion: OBS_MODE_ACTIVE ? async () => {
+    const res = await (await getObsClient()).request('GetVersion');
+    return res && res.responseData && res.responseData.obsVersion;
+  } : null,
+  statePath: process.env.OBS_LAUNCHER_STATE_FILE || undefined,
+});
+
 async function performUpdate() {
   const reason = () => busyReason() || (remoteAccess.running() ? 'remote_access_running' : null);
   const result = await runSelfUpdate({ projectDir: __dirname, repoRawBase: REPO_RAW_BASE, busyReason: reason });
@@ -2118,6 +2128,7 @@ async function handleOpCore(op, body) {
     // the OBS call below, so they still come back on a machine whose OBS is down.
     out.version = getVersionBlock({ projectDir: __dirname, agentVersion: AGENT_VERSION });
     if (audioMonitor) out.audio = currentAudio();
+    out.room = roomState.diag();
 
     let client;
     try {
@@ -2713,6 +2724,8 @@ function heartbeatQuery(now = Date.now()) {
       webhookPending: uploadQueue ? uploadQueue.webhookPending() : null,
       // Cached by the remote access watcher: no I/O.
       remoteAccess: remoteAccess.heartbeatState(),
+      obs: roomState.obs(),
+      iface: roomState.iface(),
     });
     return '&hb=1&v=' + encodeURIComponent(AGENT_VERSION)
       + '&c=' + encodeURIComponent(version.commit || 'unknown')
@@ -2950,6 +2963,7 @@ server.listen(PORT, () => {
     setTimeout(() => maybeAudioCheck('boot', 0), 500).unref();
   }
   remoteAccess.start();
+  roomState.start();
   refreshSources().catch(() => {});
   refreshCameraReachability().catch((e) => {
     console.warn('[es-mini-agent] camera reachability refresh failed:', e && (e.message || e));

@@ -108,6 +108,14 @@ function buildHeartbeatState(inputs, options) {
   };
   // Remote access state from the watcher's cache; absent on a Mini never set up.
   if (typeof i.remoteAccess === 'string' && i.remoteAccess) out.remote_access = i.remoteAccess.slice(0, 16);
+  // Room state, sampled on timers (room-state.js). Never trimmed for size.
+  if (i.obs && typeof i.obs === 'object') {
+    const o = i.obs;
+    const short = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+    out.obs = { ws: o.ws ? 1 : 0, st: short(o.st, 20), aud: short(o.aud, 7) };
+    for (const [key, max] of [['at', 24], ['v', 12], ['mac', 10]]) if (short(o[key], max)) out.obs[key] = short(o[key], max);
+  }
+  if (i.iface && typeof i.iface === 'object') out.iface = { ok: i.iface.ok ? 1 : 0, r: num(i.iface.r), l: num(i.iface.l) };
   const wp = i.webhookPending;
   if (wp && Number.isFinite(wp.count) && wp.count > 0) {
     out.webhook_pending = { count: wp.count, oldest_age_s: Number.isFinite(wp.oldest_age_s) ? wp.oldest_age_s : null };
