@@ -132,3 +132,18 @@ test('heartbeat: obs and iface survive the worst case; remote_access goes first,
     assert.deepEqual(s.iface, iface);
   }
 });
+
+test('heartbeat: look_skipped is carried when set, and gives way before obs and iface', () => {
+  const obs = { ws: 1, st: 'force_quit_recovered', aud: 'missing', at: '2026-12-25T01:02:03Z', v: '33.0.3', mac: '26.5.1' };
+  const iface = { ok: 1, r: 192000, l: 192000 };
+  const inputs = { ...worstCaseInputs(), remoteAccess: 'x'.repeat(16), obs, iface, lookSkipped: 'no_looks' };
+  assert.equal(buildHeartbeatState(inputs).look_skipped, 'no_looks');
+  assert.equal('look_skipped' in buildHeartbeatState(worstCaseInputs()), false);
+  for (const cap of [2048, 1700, 1400]) {
+    const json = heartbeatStateJson(inputs, cap);
+    const state = JSON.parse(json);
+    assert.ok(Buffer.byteLength(json) <= cap, `${Buffer.byteLength(json)} > ${cap}`);
+    assert.deepEqual(state.obs, obs);
+    assert.deepEqual(state.iface, iface);
+  }
+});

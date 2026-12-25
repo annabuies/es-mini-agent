@@ -9,6 +9,43 @@ Nothing here is proven on a real Mini yet.
 3. **At a cold login** the launcher waits up to 90 s for the audio devices OBS opened last time, then opens OBS anyway.
 4. **If OBS is still at the Safe Mode question** at a cold login: normal quit, then force quit, only while its log shows it has not finished starting. Then one launch.
 5. **The heartbeat reports it.**
+6. **A camera that comes back gets preset 1** (look `1`), that camera only.
+7. **If OBS still does not answer**, the op `obs_recover` runs the launcher again without a visit.
+
+## Preset 1 when a camera comes back (`camera-comeback.js`)
+
+The camera check runs every 60 s. A camera that goes from not answering (or unknown: the first check after the agent starts) to answering gets look `1`, through the same queue as people's looks, so a Start waits for it.
+
+| Case | What happens |
+| --- | --- |
+| A take is starting, running or paused | Nothing, and nothing is saved up for after the take |
+| OBS says it is recording (the agent can restart in the middle of a take) | Nothing |
+| OBS gives no answer (still starting after a power cut) | Nothing yet. Asked again at each check, for up to 10 minutes |
+| A person's look in the last 2 minutes | Nothing. The room iPad's own automatic look counts as a person's; the comeback recall does not |
+| The looks config has not arrived | The camera is held until it does |
+| No looks, or no look `1` | Nothing. `last_state.look_skipped` = `no_looks` until look `1` exists |
+
+A comeback recall is not refused while a take is uploading (a person's look is): after a power cut the last take is often still uploading.
+
+## Op `obs_recover` (`obs-recover.js`)
+
+Relay queue only, like `remote_access`: the local HTTP route answers `not_found`. No payload. It runs off the poll loop, one run at a time (a second request gets the same answer), for at most 4 minutes. The database change that lets the app queue it (0169) is separate.
+
+Answer: `{ ok: true, result }` or `{ ok: false, error }`.
+
+| Value | Meaning |
+| --- | --- |
+| `already_ready` | OBS answers, or the launcher left a started OBS running and it then answered. Nothing was stopped |
+| `started` | OBS was not open; it is now |
+| `recovered`, `force_quit_recovered` | OBS was stuck at the Safe Mode question; it was quit and opened again |
+| `recording`, `paused`, `uploading` | Refused, nothing run |
+| `stuck_dialog`, `safe_mode` | Someone has to answer OBS at the Mini |
+| `not_found` | OBS is not installed (or this is a machine without OBS) |
+| `launcher_too_old` | The installed launcher is missing or has no `--recover`: run the one-line update on the Mini |
+| `busy` | Another launcher run (the login one) is in progress; try again |
+| `failed` | Ran out of time, or OBS is open but does not answer. See `obs-launcher.log` on the Mini |
+
+The launcher's own proofs still apply: it never stops an OBS that finished starting. While it runs, the op `update` is refused (`obs_recover_running`).
 
 ## Heartbeat
 
@@ -24,7 +61,7 @@ The Worker drops a `last_state` over 2048 bytes. When it gets close, blocks go i
 
 | File | New install | Mini already installed | Mac password |
 | --- | --- | --- | --- |
-| `server.js`, `heartbeat-state.js`, `room-state.js` | release package | one-line update, or op `update` once on `main` | no |
+| `server.js`, `heartbeat-state.js`, `room-state.js`, `camera-comeback.js`, `obs-recover.js` | release package | one-line update, or op `update` once on `main` | no |
 | `obs-launcher.sh` | release package (`--obs-launcher`) | one-line update only. `update` never copies it | no |
 | `obs-preboot.sh`, `com.es.obs-preboot.plist` | release package, installer | one-line update, typed in Terminal on the Mini (Screen Sharing works) | yes |
 | Locking the reopen lists | installer | same one-line update | yes |
@@ -34,7 +71,7 @@ All of it needs a new release (version bump, package, `bootstrap.sh`, install pi
 
 ## Pull-the-plug test (every new Mini, and after this release)
 
-With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, plug them back in, touch nothing. Pass, within 3 minutes: `obs.ws` is 1, `obs.st` is `started`, `recovered` or `force_quit_recovered`, `obs.aud` is not `missing`, `iface.ok` is 1. Camera presets are **not** recalled by this version: recall preset 1 by hand.
+With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, plug them back in, touch nothing. Pass, within 3 minutes: `obs.ws` is 1, `obs.st` is `started`, `recovered` or `force_quit_recovered`, `obs.aud` is not `missing`, `iface.ok` is 1. Within about 2 minutes of OBS answering, every camera is at preset 1.
 
 ## Known limits
 
@@ -43,4 +80,8 @@ With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, p
 - Audio device names come from OBS's last logs, so the first boot after an install may not wait, and a replaced device is waited for (90 s) until old logs age out.
 - A device that is missing is named in `obs-launcher.log` and its state file, not in the heartbeat.
 - The EVO 8 keeps its gain, so nothing here touches gain.
-- Not built yet: preset 1 when a camera comes back, the remote `obs_recover` op (the launcher has `--recover` for it; it will need migration 0169), and `look_skipped`.
+- One missed camera check counts as "down", so a network blip in an idle room moves that camera back to preset 1.
+- A camera that answers before it has finished homing may not hold the preset; a failed recall is not retried.
+- The agent does not remember a person's look across its own restart.
+- With `MASTER_RECORD=0` OBS cannot confirm that nothing is recording, so no comeback recall happens.
+- An agent restart during `obs_recover` ends the run, and that request gets no answer.

@@ -72,7 +72,11 @@ function createFakeObs(requests, control) {
         requests.push({ type, data: requestData, at: Date.now() });
         let data = {};
         let result = true;
-        if (type === 'GetStreamStatus') {
+        if (type === 'GetRecordStatus' && control.record !== undefined) {
+          // null: OBS is up but not ready to answer.
+          if (control.record === null) result = false;
+          else data = control.record;
+        } else if (type === 'GetStreamStatus') {
           if (control.failStatus > 0) { control.failStatus -= 1; result = false; }
           else data = { outputActive: !!control.streaming, outputReconnecting: !!control.reconnecting };
         } else if (type === 'GetStreamServiceSettings') data = { streamServiceType: 'whip_custom', streamServiceSettings: { server: control.lastServer || '' } };
