@@ -6,7 +6,7 @@ Nothing here is proven on a real Mini yet.
 
 1. **At boot, before login:** `obs-preboot.sh` (LaunchDaemon `com.es.obs-preboot`, runs as the Mini's user, not root) moves OBS crash markers from before this boot into the archive. Nothing is deleted.
 2. **Only the launcher opens OBS:** the installer empties and locks both macOS "apps to reopen" lists.
-3. **At a cold login** the launcher waits for the audio devices OBS opened last time, then opens OBS anyway. The limit is 90 s of clock time, device listings included (up to about 96 s when macOS is slow to answer).
+3. **At a cold login** the launcher waits for the audio devices OBS opened last time, then opens OBS anyway. The limit is 90 s of waiting, device listings included (about 95 s at most when macOS does not answer). The time is added up step by step, so if the Mac's clock jumps during the wait, OBS is not held closed and the wait does not end early (a jump forward of 5 s or less still counts as waiting).
 4. **If OBS is still at the Safe Mode question** at a cold login: normal quit, then force quit, only while its log shows it has not finished starting. Then one launch.
 5. **The heartbeat reports it.**
 6. **A camera that comes back gets preset 1** (look `1`), that camera only.
@@ -19,14 +19,14 @@ The camera check runs about every 60 s. A camera that goes from down (or unknown
 | Case | What happens |
 | --- | --- |
 | A take is starting, running or paused | Nothing, and nothing is saved up for after the take |
-| A Start arrives while the recall is on the wire or the camera is still travelling | The take begins after the recall answers plus the look settle time (`LOOK_SETTLE_MS`, default 4 s, at most 15 s). No wait if no camera answered the recall with ok |
+| A Start arrives while the recall is on the wire or the camera is still travelling | The take begins after the recall answers (on the relay, also any recall already queued behind it) plus the look settle time (`LOOK_SETTLE_MS`, default 4 s, at most 15 s). No settle wait if no camera answered the recall with ok |
 | OBS says it is recording (the agent can restart in the middle of a take) | Nothing |
 | OBS gives no answer (still starting after a power cut) | Nothing yet. Asked again at each check, for up to 10 minutes |
 | A person's look in the last 2 minutes | Nothing. The room iPad's own automatic look counts as a person's; the comeback recall does not |
 | The looks config has not arrived | The camera is held until it does |
 | No looks, or no look `1` | Nothing. `last_state.look_skipped` = `no_looks` until look `1` exists |
 
-While such a Start waits, status, previews and a person's look are answered at once; the look moves the camera, and the Start waits for its answer (not its settle time). Stop, cancel and pause stay behind the Start. A relay Start can then take longer than the 6.5 s the relay waits (the recall answer can take 3 s, plus the settle time): the app shows "Checking Start" and picks up the take once the Mini answers. It does not start a second one.
+A recall or a look takes 3 s at most, connecting included. A relay Start first holds the relay loop until the recalls and looks already queued have answered. While it then waits for the camera to settle, status, previews and a person's look are answered at once, until a Stop, cancel or pause is queued behind the Start: from then on they wait too. A look moves the camera, and the Start waits for its answer (not its settle time), so each shot tapped can add up to 3 s. Stop, cancel and pause stay behind the Start. A relay Start can then take longer than the 6.5 s the relay waits: the app shows "Checking Start" and picks up the take if the Mini answers within 3 minutes; after that it says unavailable. It does not start a second one.
 
 A comeback recall is not refused while a take is uploading (a person's look is): after a power cut the last take is often still uploading.
 
@@ -83,7 +83,7 @@ With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, p
 - Audio device names come from OBS's last logs, so the first boot after an install may not wait, and a replaced device is waited for (90 s) until old logs age out.
 - A device that is missing is named in `obs-launcher.log` and its state file, not in the heartbeat.
 - The EVO 8 keeps its gain, so nothing here touches gain.
-- A camera that only one check misses (off for under about one to two minutes) is not seen as down, so it is not moved back to preset 1.
+- A camera-only power cut under about a minute does not get preset 1 back. The check runs about every 60 s and a camera counts as gone only after two misses, so with the Mini still on, that camera stays at its home position until a shot is recalled. Between about one and two minutes it depends on when the checks fall; from about two minutes the cut is always noticed. When the Mini loses power too, every camera gets preset 1.
 - Two missed checks in a row in an idle room, for example a longer network blip, move that camera back to preset 1.
 - A recall that timed out on every camera counts as failed: a Start does not wait, although a camera may still have received it.
 - A camera that answers before it has finished homing may not hold the preset; a failed recall is not retried.

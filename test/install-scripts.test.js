@@ -373,7 +373,7 @@ test('cold login waits for the audio devices OBS uses, then opens OBS either way
   const late = runLauncher({ env, devices: [['EVO8'], ['EVO8'], ['EVO8', 'Room Loopback']] });
   assert.equal(late.state.aud, 'waited');
   assert.equal(late.opened.length, 1);
-  // A real sleep: the limit is clock time, so a shortened one would list hundreds of times.
+  // A real sleep: the limit is time waited, so a shortened one would list hundreds of times.
   const never = runLauncher({ env: { ...env, ES_OBS_AUDIO_WAIT_S: '6' }, devices: [['EVO8']], sleepDir: realSleep(t) });
   assert.equal(never.state.aud, 'missing');
   assert.equal(never.state.missing, 'Room Loopback');
@@ -381,7 +381,7 @@ test('cold login waits for the audio devices OBS uses, then opens OBS either way
   assert.equal(never.state.result, 'started');
 });
 
-// Audit r1 F2: the wait is wall-clock time, however long each listing takes. These count the
+// Audit r1 F2: the listings count against the wait, however long each takes. These count the
 // listings rather than time the run, so a busy Mac does not fail them. `sleep` is the real one.
 function realSleep(t) {
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'es-sleep-'));
