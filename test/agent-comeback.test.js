@@ -204,3 +204,28 @@ test('agent: a person\'s look let in while a Start waits is answered before the 
   assert.ok(startRecordAt(agent) >= Math.max(...cams.map((c) => c.answeredAt)), 'the take began with the look still on the wire');
   assert.equal(agent.worker.resultFor(look).result.ok, true);
 });
+
+// Audit r2 N3: a comeback recall is queued behind another one that is still on the wire,
+// and asks again when its turn comes.
+async function secondRecallQueued(t) {
+  const before = async (c) => { await c[1].down(); c[0].recallMs = 2500; };
+  const { agent, cams } = await room(t, { before, env: { LOOK_SETTLE_MS: '500' } });
+  await waitFor(() => cams[0].recalls.length === 1, 8000, 'the first recall');
+  await cams[1].back();
+  await waitFor(() => /recalling look 1 for cam2/.test(agent.output()), 8000, 'the second recall');
+  assert.equal(cams[0].answeredAt, null, 'the first recall is still on the wire');
+  return { agent, cams };
+}
+
+// The HTTP route: the relay loop waits for the queue before it hands a Start over.
+test('agent: a queued comeback recall gives way to a Start that was let in', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await secondRecallQueued(t);
+  assert.equal((await agent.op('start', { session_ref: 'n3' })).recording, true);
+  assert.deepEqual(cams[1].recalls, [], 'cam2 was moved for a Start that was already waiting');
+});
+
+test('agent: a queued comeback recall gives way to a person\'s look', { timeout: 30000 }, async (t) => {
+  const { agent, cams } = await secondRecallQueued(t);
+  assert.equal((await agent.poll('look', { look: '2' })).ok, true);
+  assert.deepEqual(cams[1].recalls, ['2']);
+});
