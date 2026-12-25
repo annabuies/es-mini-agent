@@ -70,15 +70,17 @@ function buildAuthorization({ method, uri, username, password, challenge, nc, cn
 
 function requestOnce(url, authorization, deadline, includeBody, method, extraHeaders, payload) {
   return new Promise((resolve) => {
-    const remaining = deadline - Date.now();
+    const remaining = deadline - performance.now();
     if (remaining <= 0) {
       resolve({ statusCode: null, timedOut: true });
       return;
     }
     let settled = false;
+    let timer = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       resolve(result);
     };
     let request;
@@ -105,7 +107,13 @@ function requestOnce(url, authorization, deadline, includeBody, method, extraHea
       finish({ statusCode: null, error: true });
       return;
     }
-    request.setTimeout(remaining, () => request.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+    // The whole attempt, connecting included: request.setTimeout() only starts once
+    // connected, so a camera that never accepts took the system's ~75 s. Cut off, nobody
+    // knows whether the request arrived: it is timedOut, and nothing sends it again.
+    timer = setTimeout(() => {
+      finish({ statusCode: null, timedOut: true, error: true });
+      request.destroy();
+    }, remaining);
     request.once('error', (error) => finish({ statusCode: null, timedOut: !!(error && error.code === 'ETIMEDOUT'), error: true }));
     request.end(payload === null ? undefined : payload);
   });
@@ -117,7 +125,8 @@ function requestOnce(url, authorization, deadline, includeBody, method, extraHea
 // never takes effect on a server that requires auth.
 async function requestWithDigest({ url, username, password, timeoutMs, includeBody = false, method = 'GET', headers = null, body = null }) {
   const timeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Math.floor(Number(timeoutMs)) : 3000;
-  const deadline = Date.now() + timeout;
+  // The monotonic clock: the Mac's own can jump between the two attempts.
+  const deadline = performance.now() + timeout;
   const requestMethod = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
   const extraHeaders = headers && typeof headers === 'object' ? headers : {};
   const payload = typeof body === 'string' ? body : null;

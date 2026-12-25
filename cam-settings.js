@@ -57,10 +57,11 @@ async function restoreCameras(cameras, golden, { credentials, timeoutMs = 60000,
     const unmapped = Object.entries(values).flatMap(([ns, v]) => Object.keys(v).filter((key) => !RESTORE_KEY_MAP[ns + '.' + key] && !REPORT_ONLY_KEYS.has(key)).map((key) => ns + '.' + key));
     const entries = Object.values(RESTORE_KEY_MAP).filter((e) => { const value = values[e.ns][e.key]; if ((filter && !filter.has(e.key) && !filter.has(e.ns + '.' + e.key)) || !validValue(value, e)) return false; if (e.requires && !e.requires.oneOf.includes(String(values[e.ns][e.requires.key]).toLowerCase())) { skipped.push({ key:e.ns + '.' + e.key, reason:'auto_mode' }); return false; } return true; }).sort((a,b) => Number(!['wb_mode','exposure_mode'].includes(a.key)) - Number(!['wb_mode','exposure_mode'].includes(b.key)));
     const o = { credentials, timeoutMs, requestFn }, before = { image:(await readNamespace(camera,'image',o)).values, advance:(await readNamespace(camera,'advance',o)).values };
-    const changed = entries.filter((e) => String(before[e.ns][e.key]) !== String(values[e.ns][e.key])); let applied = 0; const failed = [];
-    for (const e of changed) { const res = await requestFn(cameraUrl(camera, `/cgi-bin/ptzctrl.cgi?post_image_value&${encodeURIComponent(e.param)}&${encodeURIComponent(values[e.ns][e.key])}`), o); if (isOk(res)) applied++; else failed.push(e.ns + '.' + e.key); if (delayMs) await sleep(delayMs); }
+    const changed = entries.filter((e) => String(before[e.ns][e.key]) !== String(values[e.ns][e.key])); let applied = 0; const failed = [], unknown = [];
+    // A write cut off by the timer may or may not have landed: unknown, not failed, and not sent again.
+    for (const e of changed) { const res = await requestFn(cameraUrl(camera, `/cgi-bin/ptzctrl.cgi?post_image_value&${encodeURIComponent(e.param)}&${encodeURIComponent(values[e.ns][e.key])}`), o); if (isOk(res)) applied++; else (res.timedOut ? unknown : failed).push(e.ns + '.' + e.key); if (delayMs) await sleep(delayMs); }
     const after = { image:(await readNamespace(camera,'image',o)).values, advance:(await readNamespace(camera,'advance',o)).values }; let verified = 0; for (const e of changed) if (String(after[e.ns][e.key]) === String(values[e.ns][e.key])) verified++;
-    results[camera.name] = { ok: failed.length === 0 && verified === applied, applied, verified, failed, skipped, unmapped };
+    results[camera.name] = { ok: failed.length === 0 && unknown.length === 0 && verified === applied, applied, verified, failed, ...(unknown.length ? { unknown } : {}), skipped, unmapped };
   } return { ok: Object.values(results).every((item) => item.ok), cameras:results };
 }
 module.exports = { GOLDEN_FILE, RESTORE_KEY_MAP, REPORT_ONLY_KEYS, parseConf, readGolden, restoreCameras, snapshotCameras, writeGolden };
