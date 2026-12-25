@@ -61,7 +61,8 @@ function lstart(epoch) {
   return execFileSync('/bin/date', ['-r', String(epoch), '+%a %b %e %T %Y']).toString().trim();
 }
 
-function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = false, fakeObs = 'auto', running = null } = {}) {
+function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = false, fakeObs = 'auto', running = null,
+  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null } = {}) {
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-obsrun-'));
   const bin = path.join(home, 'bin');
@@ -81,16 +82,19 @@ function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = f
   }
   // A log from an earlier OBS run that ended at the dialog must not be read as this run's.
   const oldLog = path.join(logs, '2026-10-01 08-00-00.txt');
-  fs.writeFileSync(oldLog, '08:00:00.000: Crash or unclean shutdown detected\n');
+  fs.writeFileSync(oldLog, oldLogText || '08:00:00.000: Crash or unclean shutdown detected\n');
   fs.utimesSync(oldLog, boot - 7200, boot - 7200);
 
   let obsPid = '';
   if (running) {
-    obsPid = execFileSync('/bin/sh', ['-c', '/bin/sleep 300 >/dev/null 2>&1 & echo $!']).toString().trim();
+    const trap = ignoreTerm ? "trap '' TERM; " : '';
+    obsPid = execFileSync('/bin/sh', ['-c', `${trap}/bin/sleep 300 >/dev/null 2>&1 & echo $!`]).toString().trim();
     fs.writeFileSync(path.join(logs, '2099-01-01 00-00-00.txt'), running.log);
   }
   fs.writeFileSync(path.join(bin, 'pgrep'), `#!/bin/sh
-[ "$2" = OBS ] && [ -n "$OBS_PID" ] && /bin/kill -0 "$OBS_PID" 2>/dev/null && echo "$OBS_PID" && exit 0
+if [ "$2" = OBS ] && [ -n "$OBS_PID" ]; then
+  case "$(/bin/ps -o stat= -p "$OBS_PID" 2>/dev/null)" in ''|Z*) ;; *) echo "$OBS_PID"; exit 0 ;; esac
+fi
 [ "$4" = Dock ] && [ -n "$DOCK_LSTART" ] && echo 647 && exit 0
 exit 1
 `, { mode: 0o755 });
@@ -124,13 +128,21 @@ fi
 exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\n/bin/sleep 0.01\n', { mode: 0o755 });
+  // devices: what system_profiler lists, one entry per call (the last one repeats).
+  const listings = devices || [[]];
+  listings.forEach((list, i) => fs.writeFileSync(path.join(home, `audio.${i}`), list.map((d) => `        ${d}:\n`).join('')));
+  fs.writeFileSync(path.join(bin, 'system_profiler'), `#!/bin/sh
+n=$(cat "$HOME/audio.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$HOME/audio.n"
+f="$HOME/audio.$n"; [ -f "$f" ] || f="$HOME/audio.${listings.length - 1}"
+cat "$f"
+`, { mode: 0o755 });
   try {
-    const r = spawnSync('/bin/bash', [path.join(projectDir, 'obs-launcher.sh')], {
+    const r = spawnSync('/bin/bash', [path.join(projectDir, 'obs-launcher.sh'), ...args], {
       env: {
-        PATH: `${bin}:/usr/bin:/bin`, HOME: home, FAKE_OBS: fakeObs,
+        PATH: `${sleepDir ? `${sleepDir}:` : ''}${bin}:/usr/bin:/bin`, HOME: home, FAKE_OBS: fakeObs,
         BOOT_SEC: noBootTime ? '' : String(boot),
         DOCK_LSTART: dockAgo === null ? '' : lstart(now - dockAgo),
-        OBS_PID: obsPid, OBS_LSTART: running ? lstart(now - running.startedAgo) : '',
+        OBS_PID: obsPid, OBS_LSTART: running ? lstart(now - running.startedAgo) : '', ...env,
       },
     });
     const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.startsWith('run_')).sort() : []);
@@ -142,10 +154,12 @@ exit 0
     }
     const openedFile = path.join(home, 'opened');
     let alive = null;
-    if (obsPid) { try { process.kill(Number(obsPid), 0); alive = true; } catch { alive = false; } }
+    if (obsPid) alive = /^[^Z\s]/.test(spawnSync('/bin/ps', ['-o', 'stat=', '-p', obsPid]).stdout.toString());
+    const stateFile = path.join(support, 'es-mini-agent', 'obs-launcher-state.json');
+    const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
     return {
       out: r.stdout.toString(), err: r.stderr.toString(), status: r.status, boot, alive,
-      left: list(sentinel), archived,
+      left: list(sentinel), archived, state,
       opened: fs.existsSync(openedFile) ? fs.readFileSync(openedFile, 'utf8').trim().split('\n') : [],
     };
   } finally {
@@ -154,10 +168,11 @@ exit 0
   }
 }
 
-test('OBS launcher only sends TERM to a proven dialog-blocked process and no longer passes the removed flag', () => {
+test('OBS launcher force quits only a proven dialog-blocked process and no longer passes the removed flag', () => {
   const launcher = fs.readFileSync(path.join(projectDir, 'obs-launcher.sh'), 'utf8');
   assert.match(launcher, /kill -TERM "\$pid"/);
-  assert.doesNotMatch(launcher, /kill -KILL|pkill|killall|osascript/);
+  assert.equal(launcher.match(/kill -KILL/g).length, 1);
+  assert.doesNotMatch(launcher, /kill -9|pkill|killall|osascript/);
   assert.doesNotMatch(launcher, /--args|open[^\n]*--disable-shutdown-check/);
   assert.doesNotMatch(launcher, /\brm\b/);
 });
@@ -284,6 +299,89 @@ test('OBS writes no new log, or stops at another prompt: alert, and an old log i
   assert.equal(silent.opened.length, 1);
   const other = runLauncher({ fakeObs: 'other-prompt' });
   assert.match(other.out, /ALERT: OBS has not finished starting after 90 s and shows no Safe Mode dialog/);
+});
+
+const STUCK = '00:00:00.200: Crash or unclean shutdown detected\n';
+const REOPENED = { markers: { 'run_before-power-cut': -900, 'run_reopened-by-macos': 78 }, bootAgo: 120, running: { startedAgo: 45, log: STUCK } };
+// A `sleep` shim that appends to OBS's log after TERM was sent: something changes during the wait.
+function sleepThatWrites(t, line) {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'es-sleep-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sleep'), `#!/bin/sh
+n=$(cat "${dir}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${dir}/n"
+[ $n -eq 3 ] && echo "${line}" >> "$HOME/Library/Application Support/obs-studio/logs/2099-01-01 00-00-00.txt"
+/bin/sleep 0.01
+`, { mode: 0o755 });
+  return dir;
+}
+
+test('dialog-blocked OBS that ignores TERM is force quit, its markers archived and one OBS started', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ ...REOPENED, ignoreTerm: true });
+  assert.equal(r.alive, false);
+  assert.match(r.out, /ALERT: force quit dialog-blocked OBS \(pid \d+\) after TERM failed/);
+  assert.deepEqual(r.left, []);
+  assert.deepEqual(Object.keys(r.archived).sort(), ['run_before-power-cut', 'run_reopened-by-macos']);
+  assert.equal(r.opened.length, 1);
+  assert.equal(r.state.result, 'force_quit_recovered');
+});
+
+for (const [what, line] of [['finished starting', '00:00:09.000: Current Date/Time: x'], ['was answered by a person', '00:00:09.000: [Safe Mode] Normal launch selected']]) {
+  test(`no force quit when OBS ${what} during the TERM wait`, LAUNCHER_ON_MAC, (t) => {
+    const r = runLauncher({ ...REOPENED, ignoreTerm: true, sleepDir: sleepThatWrites(t, line) });
+    assert.equal(r.alive, true);
+    assert.match(r.out, /no longer proven stuck/);
+    assert.deepEqual(r.opened, []);
+    assert.equal(r.state.result, 'stuck_dialog');
+  });
+}
+
+test('not a cold login: a dialog-blocked OBS is neither stopped nor force quit', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ markers: { 'run_before-power-cut': -900, 'run_reopened-by-macos': 8902 }, bootAgo: 9000, dockAgo: 7200, ignoreTerm: true, running: { startedAgo: 98, log: STUCK } });
+  assert.equal(r.alive, true);
+  assert.deepEqual(r.opened, []);
+  assert.equal(r.state.result, 'stuck_dialog');
+});
+
+test('--recover clears a crash from this boot at any time of day, and never a started OBS', LAUNCHER_ON_MAC, () => {
+  const midDay = { bootAgo: 9000, dockAgo: 7200, args: ['--recover'], ignoreTerm: true };
+  const stuck = runLauncher({ ...midDay, markers: { run_crashed: 100, run_now: 8902 }, running: { startedAgo: 98, log: STUCK } });
+  assert.equal(stuck.alive, false);
+  assert.deepEqual(stuck.left, []);
+  assert.equal(stuck.opened.length, 1);
+  assert.equal(stuck.state.result, 'force_quit_recovered');
+  const ready = runLauncher({ ...midDay, markers: { run_now: 8902 }, running: { startedAgo: 98, log: '00:00:03.100: Current Date/Time: x\n' } });
+  assert.equal(ready.alive, true);
+  assert.deepEqual(ready.opened, []);
+  assert.equal(ready.state.result, 'already_ready');
+  const closed = runLauncher({ ...midDay, markers: { run_crashed: 100 } });
+  assert.deepEqual(closed.left, []);
+  assert.equal(closed.opened.length, 1);
+  assert.equal(closed.state.result, 'started');
+});
+
+test('cold login waits for the audio devices OBS uses, then opens OBS either way', LAUNCHER_ON_MAC, () => {
+  const env = { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback' };
+  const there = runLauncher({ env, devices: [['EVO8', 'Room Loopback']] });
+  assert.equal(there.state.aud, 'ok');
+  const late = runLauncher({ env, devices: [['EVO8'], ['EVO8'], ['EVO8', 'Room Loopback']] });
+  assert.equal(late.state.aud, 'waited');
+  assert.equal(late.opened.length, 1);
+  const never = runLauncher({ env: { ...env, ES_OBS_AUDIO_WAIT_S: '6' }, devices: [['EVO8']] });
+  assert.equal(never.state.aud, 'missing');
+  assert.equal(never.state.missing, 'Room Loopback');
+  assert.equal(never.opened.length, 1);
+  assert.equal(never.state.result, 'started');
+});
+
+test('audio device names come from what OBS logged the last time it opened them', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ env: { ES_OBS_AUDIO_WAIT_S: '4' }, devices: [['Other']], oldLogText: "08:00:00.000: coreaudio: Device 'EVO8' [48000 Hz] initialized\n" });
+  assert.equal(r.state.missing, 'EVO8');
+});
+
+test('outside a cold login there is no audio wait and aud stays unknown', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ bootAgo: 9000, dockAgo: 7200, env: { ES_OBS_AUDIO_DEVICES: 'EVO8' } });
+  assert.equal(r.state.result, 'started');
+  assert.equal(r.state.aud, null);
 });
 
 test('agent release version is 2026.12.25-1 (server.js and package.json; remote access)', () => {

@@ -7,7 +7,7 @@ export PATH="${PATH:-/usr/bin:/bin}:/usr/sbin:/sbin"
 
 log() { printf '%s [es-obs-launcher] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 # An alert also goes to stderr, so obs-launcher.error.log is no longer empty.
-alert() { log "ALERT: $*"; printf '%s [es-obs-launcher] ALERT: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
+alert() { LAST_ALERT="$*"; log "ALERT: $*"; printf '%s [es-obs-launcher] ALERT: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
 
 # OBS 32 removed --disable-shutdown-check (obsproject/obs-studio#12650): the
 # Safe Mode dialog now comes only from crash markers. Each OBS run creates
@@ -23,6 +23,11 @@ alert() { log "ALERT: $*"; printf '%s [es-obs-launcher] ALERT: %s\n' "$(date '+%
 # force-quit during this boot: they are left, so OBS shows its dialog. The
 # launcher only stops a running OBS when a cold-login macOS relaunch is proven
 # stuck at the dialog. An OBS that finished startup is never stopped.
+# 23 Dec (Anna): if that proven dialog-blocked OBS ignores the normal quit, it is
+# force quit (it has not loaded its plugins, so it cannot be recording).
+#
+# --recover (the agent's obs_recover op): the same proof at any time of day, or
+# open OBS if it is not running.
 OBS_CONFIG_DIR="$HOME/Library/Application Support/obs-studio"
 SENTINEL_DIR="$OBS_CONFIG_DIR/.sentinel"
 OBS_LOG_DIR="$OBS_CONFIG_DIR/logs"
@@ -32,6 +37,14 @@ ARCHIVE_DIR="$HOME/Library/Application Support/es-mini-agent/obs-sentinel-archiv
 LOGIN_WINDOW_S="${ES_OBS_LOGIN_WINDOW_S:-180}"
 # How long to watch OBS's own log for the result of the one launch.
 STARTUP_WAIT_S="${ES_OBS_STARTUP_WAIT_S:-90}"
+# At a cold login, how long to wait for OBS's audio devices before opening it anyway.
+AUDIO_WAIT_S="${ES_OBS_AUDIO_WAIT_S:-90}"
+RECOVER=0
+[[ "${1:-}" != "--recover" ]] || RECOVER=1
+STATE_DIR="$HOME/Library/Application Support/es-mini-agent"
+STATE_FILE="$STATE_DIR/obs-launcher-state.json"
+LOCK_DIR="$STATE_DIR/obs-launcher.lock"
+LAST_ALERT=""; AUD=""; AUD_MISSING=""; STOPPED_BY=""; WATCH_KIND=""
 
 first_pid() { local p; p="$("$@" 2>/dev/null || true)"; printf '%s' "${p%%$'\n'*}"; }
 
@@ -41,6 +54,82 @@ start_epoch() {
   started="$(ps -o lstart= -p "$1" 2>/dev/null | awk '{print $1, $2, $3, $4, $5}')"
   [[ -n "$started" ]] || return 0
   date -j -f '%a %b %d %T %Y' "$started" +%s 2>/dev/null || true
+}
+
+json_text() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+json_or_null() { if [[ -n "$1" ]]; then printf '"%s"' "$(json_text "$1")"; else printf 'null'; fi; }
+
+# What happened, for the agent's heartbeat. Best effort: never fails the launcher.
+write_state() {
+  local result="$1" pid
+  pid="$(find_obs)"
+  { mkdir -p "$STATE_DIR" \
+    && printf '{"at":"%s","result":%s,"alert":%s,"obs_pid":%s,"aud":%s,"missing":%s}\n' \
+      "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$(json_or_null "$result")" "$(json_or_null "$LAST_ALERT")" \
+      "${pid:-null}" "$(json_or_null "$AUD")" "$(json_or_null "$AUD_MISSING")" > "$STATE_FILE.tmp" \
+    && mv -f "$STATE_FILE.tmp" "$STATE_FILE"; } 2>/dev/null || log "could not write the launcher state"
+}
+
+# One launcher at a time (the login run and obs_recover). A lock from before this
+# boot, or whose process is gone, or older than 10 minutes, is taken over.
+take_lock() {
+  local held m boot now
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    held="$(ls "$LOCK_DIR" 2>/dev/null | head -1)"
+    m="$(mtime_epoch "$LOCK_DIR")"; boot="$(boot_epoch)"; now="$(date +%s)"
+    if [[ -n "$held" && -n "$m" ]] && kill -0 "$held" 2>/dev/null && (( now - m < 600 )) && { [[ -z "$boot" ]] || (( m >= boot )); }; then
+      return 1
+    fi
+    [[ -z "$held" ]] || rmdir "${LOCK_DIR:?}/${held:?}" 2>/dev/null || true
+    touch "$LOCK_DIR" 2>/dev/null || true
+  fi
+  mkdir "$LOCK_DIR/$$" 2>/dev/null || true
+  trap 'rmdir "${LOCK_DIR:?}/${$:?}" "${LOCK_DIR:?}" 2>/dev/null || true' EXIT
+}
+
+# Audio devices OBS opens: given (comma separated), else the names OBS logged when
+# it last opened them ("coreaudio: Device 'X' [48000 Hz] initialized").
+expected_audio_devices() {
+  if [[ -n "${ES_OBS_AUDIO_DEVICES+set}" ]]; then
+    tr ',' '\n' <<<"$ES_OBS_AUDIO_DEVICES" | sed '/^$/d'
+    return 0
+  fi
+  local f files="" n=0
+  for f in "$OBS_LOG_DIR"/*.txt; do [[ -f "$f" ]] && files="$files$f"$'\n'; done
+  [[ -n "$files" ]] || return 0
+  while IFS= read -r f; do
+    [[ -f "$f" ]] || continue
+    sed -n "s/.*coreaudio: [Dd]evice '\(.*\)' \[[0-9]* Hz\] initialized.*/\1/p" "$f"
+    n=$((n + 1))
+    (( n < 5 )) || break
+  done < <(printf '%s' "$files" | sort -r) | sort -u
+}
+
+# Wait for them, then go on either way: a missing device never blocks the room.
+wait_for_audio() {
+  local wanted waited=0 present name missing
+  wanted="$(expected_audio_devices)"
+  [[ -n "$wanted" ]] || { log "no audio device names known yet; not waiting"; return 0; }
+  while :; do
+    present="$(system_profiler SPAudioDataType 2>/dev/null | sed -n 's/^        \([^ ].*\):$/\1/p' || true)"
+    missing=""
+    while IFS= read -r name; do
+      grep -Fx -- "$name" <<<"$present" >/dev/null || missing="$missing${missing:+, }$name"
+    done <<<"$wanted"
+    [[ -n "$missing" ]] || break
+    (( waited < AUDIO_WAIT_S )) || break
+    sleep 2
+    waited=$((waited + 2))
+  done
+  if [[ -n "$missing" ]]; then
+    AUD="missing"; AUD_MISSING="$missing"
+    log "audio: missing $missing after ${waited} s; opening OBS anyway"
+  elif (( waited > 0 )); then
+    AUD="waited"; log "audio: waited ${waited} s for every device"
+  else
+    AUD="ok"; log "audio: every device is there"
+  fi
 }
 
 find_obs() {
@@ -111,6 +200,23 @@ archive_previous_boot_markers() {
   (( moved == 0 )) || log "archived $moved OBS crash marker(s) to $dest"
 }
 
+obs_count() {
+  local n
+  n="$({ pgrep -x OBS || pgrep -x obs; } 2>/dev/null | grep -c . || true)"
+  printf '%s' "$((n))"
+}
+
+# The same single process, its log still at the dialog and never past it.
+still_blocked() {
+  local pid="$1" started="$2" file contents
+  [[ "$(obs_count)" == 1 && "$(find_obs)" == "$pid" && "$(start_epoch "$pid")" == "$started" ]] || return 1
+  file="$(newest_log_since "$((started - 2))")"
+  [[ -n "$file" ]] || return 1
+  contents="$(cat "$file" 2>/dev/null)" || return 1
+  [[ "$contents" == *"Crash or unclean shutdown detected"* ]] || return 1
+  [[ "$contents" != *"Current Date/Time:"* && "$contents" != *"launch selected"* ]]
+}
+
 # macOS may reopen OBS before this LaunchAgent. Recover only when an old marker
 # caused that new process to wait at the dialog. Its own marker is archived only
 # after the process exits; any other marker from this boot blocks recovery.
@@ -120,7 +226,8 @@ recover_reopened_dialog() {
   login="$(login_epoch)"
   now="$(date +%s)"
   [[ -n "$boot" && -n "$login" && -n "$started" ]] || return 1
-  (( now >= login && now - login <= LOGIN_WINDOW_S && started >= boot && started <= now )) || return 1
+  (( now >= login && started >= boot && started <= now )) || return 1
+  (( RECOVER == 1 || now - login <= LOGIN_WINDOW_S )) || return 1
 
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
@@ -134,7 +241,11 @@ recover_reopened_dialog() {
       other=$((other + 1))
     fi
   done < <(markers)
-  (( old > 0 && own == 1 && other == 0 )) || return 1
+  # Cold login: only a preboot marker may explain the dialog. --recover also clears
+  # a crash since this boot: the log proof below is the same.
+  (( own == 1 )) || return 1
+  (( RECOVER == 1 || (old > 0 && other == 0) )) || return 1
+  [[ "$(obs_count)" == 1 ]] || return 1
 
   # Check twice so a person choosing Normal Mode while we inspect the log wins.
   for i in 1 2; do
@@ -147,15 +258,27 @@ recover_reopened_dialog() {
     (( i == 2 )) || sleep 2
   done
 
-  log "OBS (pid $pid) is blocked at the Safe Mode dialog during cold login with a preboot marker; requesting a clean stop"
+  log "OBS (pid $pid) is blocked at the Safe Mode dialog; requesting a clean stop"
   kill -TERM "$pid" 2>/dev/null || { alert "could not stop dialog-blocked OBS (pid $pid)"; return 2; }
   for i in 1 2 3 4 5; do
     [[ "$(find_obs)" == "$pid" ]] || break
     sleep 2
   done
+  STOPPED_BY="TERM"
   if [[ "$(find_obs)" == "$pid" ]]; then
-    alert "dialog-blocked OBS (pid $pid) did not exit after TERM; leaving its markers and not starting another copy"
-    return 2
+    # Prove it all again: a person may have answered the dialog during the wait.
+    if ! still_blocked "$pid" "$started"; then
+      alert "OBS (pid $pid) did not exit after TERM and is no longer proven stuck; leaving it and not starting another copy"
+      return 2
+    fi
+    alert "force quit dialog-blocked OBS (pid $pid) after TERM failed"
+    kill -KILL "$pid" 2>/dev/null || { alert "could not force quit OBS (pid $pid)"; return 2; }
+    for i in 1 2 3 4 5; do
+      [[ "$(find_obs)" == "$pid" ]] || break
+      sleep 2
+    done
+    [[ "$(find_obs)" != "$pid" ]] || { alert "OBS (pid $pid) is still there after a force quit; not starting another copy"; return 2; }
+    STOPPED_BY="KILL"
   fi
   # Recheck marker times after exit. A new marker or OBS process means another
   # launch raced us; leave it alone rather than clearing its crash evidence.
@@ -164,7 +287,7 @@ recover_reopened_dialog() {
     [[ -n "$f" ]] || continue
     m="$(mtime_epoch "$f")"
     [[ -n "$m" ]] || { alert "cannot read OBS marker time during recovery; not starting another copy"; return 2; }
-    (( m < boot || (m >= started - 2 && m <= started + 15) )) || {
+    (( RECOVER == 1 || m < boot || (m >= started - 2 && m <= started + 15) )) || {
       alert "new OBS crash marker appeared during recovery; leaving markers and not starting another copy"
       return 2
     }
@@ -176,7 +299,7 @@ recover_reopened_dialog() {
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     m="$(mtime_epoch "$f")"
-    [[ -n "$m" ]] && (( m >= started - 2 && m <= started + 15 )) || continue
+    [[ -n "$m" ]] && (( RECOVER == 1 || (m >= started - 2 && m <= started + 15) )) || continue
     mkdir -p "$dest" && mv -n "$f" "$dest/" || {
       alert "could not archive reopened OBS marker ${f##*/}; not starting another copy"
       return 2
@@ -186,6 +309,15 @@ recover_reopened_dialog() {
   [[ -z "$(markers)" ]] || { alert "OBS markers remain after recovery; not starting another copy"; return 2; }
   log "dialog-blocked OBS exited and its markers were archived; starting a fresh OBS"
   return 0
+}
+
+archive_all_markers() {
+  local f dest="$ARCHIVE_DIR/$(date '+%Y%m%d-%H%M%S')-recover"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    if mkdir -p "$dest" && mv -n "$f" "$dest/"; then log "archived OBS crash marker ${f##*/} to $dest"
+    else log "could not archive ${f##*/}"; fi
+  done < <(markers)
 }
 
 # Newest OBS log written at or after $1 (epoch seconds). OBS names its logs
@@ -214,6 +346,7 @@ watch_startup() {
     if [[ -n "$file" ]]; then
       text="$(cat "$file" 2>/dev/null || true)"
       if [[ "$text" == *"Safe mode launch selected"* ]]; then
+        WATCH_KIND="safe_mode"
         alert "$who was started in Safe Mode by someone at the Mini: obs-websocket is off, so the agent cannot drive it. Quit OBS and reopen it normally. (log ${file##*/})"
         return 1
       fi
@@ -235,12 +368,15 @@ watch_startup() {
   if [[ -z "$file" ]]; then
     alert "$who wrote no startup log within ${STARTUP_WAIT_S} s; check on the Mini that OBS opened"
   elif [[ "$text" == *"Crash or unclean shutdown detected"* ]]; then
+    WATCH_KIND="stuck_dialog"
     alert "$who is waiting at the Safe Mode dialog (log ${file##*/}). Someone at the Mini must choose Run in Normal Mode. The launcher does not stop or restart OBS."
   else
     alert "$who has not finished starting after ${STARTUP_WAIT_S} s and shows no Safe Mode dialog in its log (${file##*/}); another OBS prompt may be open"
   fi
   return 1
 }
+
+take_lock || { log "another launcher run is busy; nothing done"; exit 3; }
 
 obs_pid="$(find_obs)"
 if [[ -n "$obs_pid" ]]; then
@@ -253,15 +389,22 @@ if [[ -n "$obs_pid" ]]; then
     : # Continue to the single launch below.
   else
     recovery_status=$?
-    (( recovery_status == 1 )) || exit 1
-    watch_startup "$(( ${obs_start:-$(date +%s)} - 2 ))" "OBS (pid $obs_pid)" || exit 1
+    (( recovery_status == 1 )) || { write_state stuck_dialog; exit 1; }
+    watch_startup "$(( ${obs_start:-$(date +%s)} - 2 ))" "OBS (pid $obs_pid)" || { write_state "$WATCH_KIND"; exit 1; }
+    write_state already_ready
     exit 0
   fi
 fi
 
 now="$(date +%s)"
 login_start="$(login_epoch)"
-if [[ -n "$login_start" ]] && (( now - login_start <= LOGIN_WINDOW_S )); then
+cold=0
+[[ -z "$login_start" ]] || (( now - login_start > LOGIN_WINDOW_S )) || cold=1
+if (( RECOVER == 1 )); then
+  # OBS is not running, so no marker belongs to a live process.
+  archive_all_markers
+  why="could not be archived"
+elif (( cold == 1 )); then
   archive_previous_boot_markers
   why="written since this boot: OBS crashed or was force-quit since the Mini started"
 else
@@ -273,6 +416,10 @@ remaining="$(markers | wc -l | tr -d ' ')"
 if (( remaining > 0 )); then
   log "leaving $remaining OBS crash marker(s) in $SENTINEL_DIR ($why), so OBS will show its Safe Mode dialog"
 fi
+
+(( cold == 0 || RECOVER == 1 )) || wait_for_audio
+# Someone may have opened OBS while we waited.
+[[ -z "$(find_obs)" ]] || { log "OBS appeared while waiting; not opening a second copy"; write_state ""; exit 0; }
 
 launch_at="$(date +%s)"
 launched=""
@@ -292,7 +439,13 @@ if [[ -z "$launched" ]] && open -Ra OBS >/dev/null 2>&1; then
 fi
 if [[ -z "$launched" ]]; then
   alert "OBS.app was not found"
+  write_state not_found
   exit 1
 fi
 
-watch_startup "$((launch_at - 1))" "OBS" || exit 1
+watch_startup "$((launch_at - 1))" "OBS" || { write_state "$WATCH_KIND"; exit 1; }
+case "$STOPPED_BY" in
+  KILL) write_state force_quit_recovered ;;
+  TERM) write_state recovered ;;
+  *) write_state started ;;
+esac
