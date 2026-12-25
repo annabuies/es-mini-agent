@@ -160,6 +160,16 @@ test('update path (existing plist): no code, no questions, no settings file, no 
   assert.deepEqual(sb.leftovers(), []);
 });
 
+test('update path with the OBS launcher already installed: install.sh is asked to refresh it', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  fs.writeFileSync(path.join(path.dirname(sb.plist), 'com.es.obs-launcher.plist'), '<plist version="1.0"><dict/></plist>\n');
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
+});
+
 test('a code on a Mini that is already set up is refused before it is sent', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();

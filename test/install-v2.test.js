@@ -726,6 +726,25 @@ test('v2 --obs-launcher installs the launcher from the new runtime into Applicat
   } finally { await sb.close(); }
 });
 
+// Audit r1 F4. --local packages HEAD: the pinned 20230f2 package has no boot files. The report
+// always prints both labels, so their values are what show the two steps ran.
+test('v2 --obs-launcher runs the boot cleanup and locks the reopen lists', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const lists = [
+      path.join(sb.home, 'Library', 'Preferences', 'ByHost', 'com.apple.loginwindow.ABC.plist'),
+      path.join(sb.home, 'Library', 'Group Containers', 'group.com.apple.loginwindow.persistent-apps', 'persistantApps'),
+    ];
+    for (const f of lists) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'apps'); }
+    const r = await sb.run(V2, ['--local', '--yes', '--obs-launcher']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /obs boot cleanup: on/);
+    assert.match(r.out, /reopen lists: old: locked; macOS 27: locked/);
+    assert.match(r.calls, /launchctl bootstrap system /);
+    for (const f of lists) assert.equal(fs.readFileSync(f, 'utf8'), '');
+  } finally { await sb.close(); }
+});
+
 test('v2 key rotation via ES_MINI_CONFIG: guards use the running key, readback uses the new one; neither is printed', SKIP, async () => {
   const sb = await sandbox();
   try {
