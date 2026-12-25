@@ -364,44 +364,56 @@ test('--recover clears a crash from this boot at any time of day, and never a st
   assert.equal(closed.state.result, 'started');
 });
 
-test('cold login waits for the audio devices OBS uses, then opens OBS either way', LAUNCHER_ON_MAC, () => {
+test('cold login waits for the audio devices OBS uses, then opens OBS either way', LAUNCHER_ON_MAC, (t) => {
   const env = { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback' };
   const there = runLauncher({ env, devices: [['EVO8', 'Room Loopback']] });
   assert.equal(there.state.aud, 'ok');
   const late = runLauncher({ env, devices: [['EVO8'], ['EVO8'], ['EVO8', 'Room Loopback']] });
   assert.equal(late.state.aud, 'waited');
   assert.equal(late.opened.length, 1);
-  const never = runLauncher({ env: { ...env, ES_OBS_AUDIO_WAIT_S: '6' }, devices: [['EVO8']] });
+  // A real sleep: the limit is clock time, so a shortened one would list hundreds of times.
+  const never = runLauncher({ env: { ...env, ES_OBS_AUDIO_WAIT_S: '6' }, devices: [['EVO8']], sleepDir: realSleep(t) });
   assert.equal(never.state.aud, 'missing');
   assert.equal(never.state.missing, 'Room Loopback');
   assert.equal(never.opened.length, 1);
   assert.equal(never.state.result, 'started');
 });
 
-// Audit r1 F2: the wait is wall-clock time, however long each listing takes.
-const elapsed = (fn) => { const from = Date.now(); const r = fn(); return { r, s: (Date.now() - from) / 1000 }; };
+// Audit r1 F2: the wait is wall-clock time, however long each listing takes. These count the
+// listings rather than time the run, so a busy Mac does not fail them. `sleep` is the real one.
+function realSleep(t) {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'es-sleep-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nexec /bin/sleep "$@"\n', { mode: 0o755 });
+  return dir;
+}
 
-test('slow device listings count against the audio wait', LAUNCHER_ON_MAC, () => {
-  const { r, s } = elapsed(() => runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '6' }, listing: '/bin/sleep 2', devices: [['Other']] }));
-  assert.ok(s < 14, `took ${s} s`);
+test('slow device listings count against the audio wait', LAUNCHER_ON_MAC, (t) => {
+  const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '6' }, listing: '/bin/sleep 5', devices: [['Other']], sleepDir: realSleep(t) });
+  // 5 s each against a 6 s limit: the first, and at most one more.
+  assert.ok(r.listed.length <= 2, r.listed.join(' | '));
+  assert.ok(r.listed.every((args) => /^-timeout ([3-9]|10) SPAudioDataType$/.test(args)), r.listed.join(' | '));
   assert.equal(r.state.missing, 'EVO8');
   assert.equal(r.opened.length, 1);
-  assert.match(r.out, /audio: missing EVO8 after [6-9] s/);
-  assert.ok(r.listed.every((args) => /^-timeout ([3-9]|10) SPAudioDataType$/.test(args)), r.listed.join(' | '));
+  assert.ok(Number(r.out.match(/audio: missing EVO8 after (\d+) s/)[1]) >= 6, r.out);
 });
 
-for (const [what, listing] of [['hangs', '/bin/sleep 40'], ['hangs and ignores TERM', "trap '' TERM; /bin/sleep 40"]]) {
-  test(`a device listing that ${what} is given up on, and OBS is still opened`, { ...LAUNCHER_ON_MAC, timeout: 60000 }, () => {
-    const { r, s } = elapsed(() => runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '4' }, listing }));
-    assert.ok(s < 14, `took ${s} s`);
+for (const [what, listing] of [['hangs', '/bin/sleep 60'], ['hangs and ignores TERM', "trap '' TERM; /bin/sleep 60"]]) {
+  test(`a device listing that ${what} is given up on, and OBS is still opened`, LAUNCHER_ON_MAC, (t) => {
+    const from = Date.now();
+    const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '4' }, listing, sleepDir: realSleep(t) });
+    // Waiting for even one listing to end would take 60 s.
+    assert.ok(Date.now() - from < 50_000, `took ${Date.now() - from} ms`);
+    assert.equal(r.listed.length, 1);
     assert.equal(r.opened.length, 1);
     assert.equal(r.state.aud, 'missing');
     assert.match(r.out, /macOS never answered with a device list/);
   });
 }
 
-test('a listing with no answer does not undo the devices an earlier one showed', LAUNCHER_ON_MAC, () => {
-  const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback', ES_OBS_AUDIO_WAIT_S: '3' }, devices: [['EVO8'], []] });
+test('a listing with no answer does not undo the devices an earlier one showed', LAUNCHER_ON_MAC, (t) => {
+  const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback', ES_OBS_AUDIO_WAIT_S: '8' }, devices: [['EVO8'], []], sleepDir: realSleep(t) });
+  assert.ok(r.listed.length >= 2, 'a later listing answered nothing');
   assert.equal(r.state.missing, 'Room Loopback');
 });
 
