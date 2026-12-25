@@ -41,6 +41,10 @@ Set these variables in your shell for local development. For launchd, pass them 
 
 The normal authenticated command poll includes a non-blocking heartbeat at most once per minute. It reports the agent release and self-update commit plus bounded recording, upload, and master state; it uses the existing poll URL and needs no new Mini environment variable. A cloud endpoint that has not yet received the matching database migration ignores these query parameters, so staged rollout leaves command polling unchanged.
 
+## Power cuts
+
+How the room comes back, what the heartbeat reports, how it reaches a Mini and the pull-the-plug test: [docs/POWER-CUT.md](docs/POWER-CUT.md).
+
 ## Run locally (quick bench test)
 
 ```bash

@@ -1,0 +1,4 @@
+Baseline on 1d96ad3 (node --test, 25 Dec 2026): 409 tests, 404 pass, 3 fail, 2 skipped. Failing:
+✖ a dropped camera reconnects as a new segment and the take keeps both halves
+✖ a join that exits 0 but comes out short keeps every part instead of losing the later ones
+✖ a reconnect reports the footage it lost, in the stop result and the log
