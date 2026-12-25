@@ -3,9 +3,9 @@
 // Preset 1 when a camera comes back (a power cut leaves it at its home position).
 // A camera that goes from down, or unknown (the first probe after the agent
 // starts), to up gets look 1, for that camera only. A camera that was up is down
-// only after two missed checks in a row: one must not move a framed camera. The agent can restart in the
-// middle of a take, so its own memory is never proof: OBS must confirm that
-// nothing is recording. A comeback that a take, a pause or a person's look gets
+// only after two missed checks in a row: one must not move a framed camera.
+// The agent can restart in the middle of a take, so its own memory is never
+// proof: OBS must confirm that nothing is recording. A comeback that a take, a pause or a person's look gets
 // in the way of is dropped, not saved up for later.
 
 const PERSON_LOOK_MS = 2 * 60 * 1000;

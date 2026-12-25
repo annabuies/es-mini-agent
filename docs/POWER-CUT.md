@@ -83,7 +83,7 @@ With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, p
 - Audio device names come from OBS's last logs, so the first boot after an install may not wait, and a replaced device is waited for (90 s) until old logs age out.
 - A device that is missing is named in `obs-launcher.log` and its state file, not in the heartbeat.
 - The EVO 8 keeps its gain, so nothing here touches gain.
-- A camera that is off for less than two checks (one to two minutes) is not seen as down, so it is not moved back to preset 1.
+- A camera that only one check misses (off for under about one to two minutes) is not seen as down, so it is not moved back to preset 1.
 - Two missed checks in a row in an idle room, for example a longer network blip, move that camera back to preset 1.
 - A recall that timed out on every camera counts as failed: a Start does not wait, although a camera may still have received it.
 - A camera that answers before it has finished homing may not hold the preset; a failed recall is not retried.
