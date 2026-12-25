@@ -62,7 +62,7 @@ function lstart(epoch) {
 }
 
 function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = false, fakeObs = 'auto', running = null,
-  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null, listing = null } = {}) {
+  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null, listing = null, timeout = 0 } = {}) {
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-obsrun-'));
   const bin = path.join(home, 'bin');
@@ -125,6 +125,7 @@ esac
 if [ -z "$crash" ] || [ "$FAKE_OBS" = normal ] || [ "$FAKE_OBS" = safe ]; then
   echo "00:00:09.100: Current Date/Time: 2099-01-01, 00:00:09" >> "$f"
 fi
+[ -n "$LOG_STAMP" ] && /usr/bin/touch -t "$LOG_STAMP" "$f"
 exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\n/bin/sleep 0.01\n', { mode: 0o755 });
@@ -141,6 +142,7 @@ cat "$f"
 `, { mode: 0o755 });
   try {
     const r = spawnSync('/bin/bash', [path.join(projectDir, 'obs-launcher.sh'), ...args], {
+      timeout,
       env: {
         PATH: `${sleepDir ? `${sleepDir}:` : ''}${bin}:/usr/bin:/bin`, HOME: home, FAKE_OBS: fakeObs,
         BOOT_SEC: noBootTime ? '' : String(boot),
@@ -410,6 +412,57 @@ for (const [what, listing] of [['hangs', '/bin/sleep 60'], ['hangs and ignores T
     assert.match(r.out, /macOS never answered with a device list/);
   });
 }
+
+// Audit r2 F-B: bash's SECONDS follows the Mac's clock. This steps it from inside the
+// launcher's own shell, once, after the first `sleep $JUMP_AFTER` (0.2: while a listing
+// runs; 2: between two listings). The Mac's clock is never touched.
+function clockJump(t, after, by) {
+  const dir = realSleep(t);
+  const file = path.join(dir, 'jump.sh');
+  fs.writeFileSync(file, `sleep() {
+  command sleep "$@"
+  if [ "$1" = ${after} ] && [ -z "\${jumped:-}" ]; then jumped=1; SECONDS=$((SECONDS + (${by}))); echo "clock jumped" >&2; fi
+}
+`);
+  return { sleepDir: dir, env: { BASH_ENV: file }, timeout: 40_000 };
+}
+
+function jumped(t, after, by, { env, ...options }) {
+  const jump = clockJump(t, after, by);
+  const r = runLauncher({ ...options, ...jump, env: { ...env, ...jump.env } });
+  assert.match(r.err, /clock jumped/);
+  assert.equal(r.opened.length, 1, `OBS was not opened:\n${r.out}`);
+  return r;
+}
+
+for (const [way, by] of [['back', -3600], ['forward', 3600]]) {
+  test(`the clock jumps ${way} between two device listings: the audio wait keeps its length`, LAUNCHER_ON_MAC, (t) => {
+    const env = { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '8' };
+    const late = jumped(t, 2, by, { env, devices: [['Other'], ['Other'], ['EVO8']] });
+    assert.equal(late.state.aud, 'waited', late.out);
+    const never = jumped(t, 2, by, { env, devices: [['Other']] });
+    assert.equal(never.state.missing, 'EVO8');
+    const seconds = Number(never.out.match(/audio: missing EVO8 after (\d+) s/)[1]);
+    assert.ok(seconds >= 8 && seconds <= 14, never.out);
+  });
+
+  test(`the clock jumps ${way} while a device listing runs: it is neither cut short nor waited on for good`, LAUNCHER_ON_MAC, (t) => {
+    const env = { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '8' };
+    const slow = jumped(t, 0.2, by, { env, listing: '/bin/sleep 1', devices: [['EVO8']] });
+    assert.equal(slow.state.aud, 'ok', slow.out);
+    const hung = jumped(t, 0.2, by, { env: { ...env, ES_OBS_AUDIO_WAIT_S: '4' }, listing: '/bin/sleep 60' });
+    assert.equal(hung.state.aud, 'missing', hung.out);
+    assert.equal(hung.listed.length, 1);
+  });
+}
+
+test('the clock is set back as OBS starts: its own log is still read, not reported as missing', LAUNCHER_ON_MAC, () => {
+  const stamp = execFileSync('/bin/date', ['-r', String(Math.floor(Date.now() / 1000) - 3600), '+%Y%m%d%H%M.%S']).toString().trim();
+  const r = runLauncher({ env: { LOG_STAMP: stamp } });
+  assert.equal(r.opened.length, 1);
+  assert.equal(r.state.result, 'started', r.out);
+  assert.equal(r.err, '');
+});
 
 test('a listing with no answer does not undo the devices an earlier one showed', LAUNCHER_ON_MAC, (t) => {
   const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback', ES_OBS_AUDIO_WAIT_S: '8' }, devices: [['EVO8'], []], sleepDir: realSleep(t) });

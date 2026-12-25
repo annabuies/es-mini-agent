@@ -107,34 +107,49 @@ expected_audio_devices() {
   done < <(printf '%s' "$files" | sort -r) | sort -u
 }
 
+# Seconds waited, added up step by step. SECONDS follows the Mac's clock, which can
+# jump (likely right after a power cut). No step in these loops takes more than a few
+# seconds, so one that goes backwards or is over 5 s is a jump and counts as 2.
+WAITED=0; LAST_TICK=0
+tick() {
+  local now=$SECONDS step
+  step=$((now - LAST_TICK)); LAST_TICK=$now
+  (( step >= 0 && step <= 5 )) || step=2
+  WAITED=$((WAITED + step))
+}
+
 # What macOS lists now, written to $AUDIO_LIST_FILE, within $1 seconds. system_profiler
 # gets -timeout (it then reports what it has), and is stopped if it runs past that:
 # stock macOS has no `timeout` command. Never fails the launcher.
 list_audio_devices() {
-  local limit="$1" pid start=$SECONDS
+  local limit="$1" pid from
+  tick; from=$WAITED
   { : > "$AUDIO_LIST_FILE"; } 2>/dev/null || return 0
   system_profiler -timeout "$limit" SPAudioDataType > "$AUDIO_LIST_FILE" 2>/dev/null &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     # Not waited for: a listing that ignores this must not hold OBS closed.
-    (( SECONDS - start <= limit )) || { kill "$pid" 2>/dev/null || true; return 0; }
+    tick
+    (( WAITED - from <= limit )) || { kill "$pid" 2>/dev/null || true; return 0; }
     sleep 0.2
   done
   wait "$pid" 2>/dev/null || true
 }
 
 # Wait for them, then go on either way: a missing device never blocks the room.
-# AUDIO_WAIT_S is wall-clock time, the listings included.
+# AUDIO_WAIT_S is time waited, the listings included.
 wait_for_audio() {
-  local wanted start=$SECONDS retries=0 answered="" present name missing="" limit
+  local wanted retries=0 answered="" present name missing="" limit
+  WAITED=0; LAST_TICK=$SECONDS
   wanted="$(expected_audio_devices)"
   [[ -n "$wanted" ]] || { log "no audio device names known yet; not waiting"; return 0; }
   while :; do
     # One listing gets 10 s at most, less near the deadline, never under 3.
-    limit=$((AUDIO_WAIT_S - (SECONDS - start)))
+    limit=$((AUDIO_WAIT_S - WAITED))
     (( limit < 10 )) || limit=10
     (( limit > 3 )) || limit=3
     list_audio_devices "$limit"
+    tick
     present="$(sed -n 's/^        \([^ ].*\):$/\1/p' "$AUDIO_LIST_FILE" 2>/dev/null || true)"
     # A listing with no answer does not undo what an earlier one showed.
     if [[ -n "$present" || -z "$answered" ]]; then
@@ -145,16 +160,17 @@ wait_for_audio() {
     fi
     [[ -z "$present" ]] || answered=1
     [[ -n "$missing" ]] || break
-    (( SECONDS - start < AUDIO_WAIT_S )) || break
+    (( WAITED < AUDIO_WAIT_S )) || break
     sleep 2
+    tick
     retries=$((retries + 1))
   done
   if [[ -n "$missing" ]]; then
     AUD="missing"; AUD_MISSING="$missing"
     [[ -n "$answered" ]] || log "audio: macOS never answered with a device list"
-    log "audio: missing $missing after $((SECONDS - start)) s; opening OBS anyway"
+    log "audio: missing $missing after $WAITED s; opening OBS anyway"
   elif (( retries > 0 )); then
-    AUD="waited"; log "audio: waited $((SECONDS - start)) s for every device"
+    AUD="waited"; log "audio: waited $WAITED s for every device"
   else
     AUD="ok"; log "audio: every device is there"
   fi
@@ -361,16 +377,37 @@ newest_log_since() {
   return 0
 }
 
+# Every OBS log with its time and size. A line that was not in an earlier list is a
+# log written since, with no clock times compared.
+log_list() {
+  local f
+  for f in "$OBS_LOG_DIR"/*.txt; do
+    [[ -f "$f" ]] && { stat -f '%m %z %N' "$f" 2>/dev/null || true; }
+  done
+  return 0
+}
+
+# Newest OBS log, by name, written since the list $1 was taken.
+newest_log_after() {
+  local line newest=""
+  while IFS= read -r line; do
+    [[ -z "$line" ]] || grep -qxF -- "$line" <<<"$1" || newest="${line#* * }"
+  done < <(log_list)
+  printf '%s' "$newest"
+}
+
 # Watch OBS's own log for how startup went. Log text only drives this report;
 # it is never a reason to stop OBS. Returns 1 after an alert.
+# $1 names the OBS; the rest is the command that prints its log file.
 #   "Crash or unclean shutdown detected"    the dialog is up (OBSApp.cpp:95)
 #   "[Safe Mode] Normal launch selected"    someone chose Run in Normal Mode
 #   "[Safe Mode] Safe mode launch selected" someone chose Safe Mode
 #   "Current Date/Time:"                    OBSInit ran, past every startup check
 watch_startup() {
-  local since="$1" who="$2" waited=0 file="" text
+  local who="$1" waited=0 file="" text
+  shift
   while :; do
-    file="$(newest_log_since "$since")"
+    file="$("$@")"
     if [[ -n "$file" ]]; then
       text="$(cat "$file" 2>/dev/null || true)"
       if [[ "$text" == *"Safe mode launch selected"* ]]; then
@@ -418,7 +455,7 @@ if [[ -n "$obs_pid" ]]; then
   else
     recovery_status=$?
     (( recovery_status == 1 )) || { write_state stuck_dialog; exit 1; }
-    watch_startup "$(( ${obs_start:-$(date +%s)} - 2 ))" "OBS (pid $obs_pid)" || { write_state "$WATCH_KIND"; exit 1; }
+    watch_startup "OBS (pid $obs_pid)" newest_log_since "$(( ${obs_start:-$(date +%s)} - 2 ))" || { write_state "$WATCH_KIND"; exit 1; }
     write_state already_ready
     exit 0
   fi
@@ -449,7 +486,8 @@ fi
 # Someone may have opened OBS while we waited.
 [[ -z "$(find_obs)" ]] || { log "OBS appeared while waiting; not opening a second copy"; write_state ""; exit 0; }
 
-launch_at="$(date +%s)"
+# Not a launch time: a clock set back after it would hide this OBS's own log.
+logs_before="$(log_list)"
 launched=""
 for obs_app in "/Applications/OBS.app" "$HOME/Applications/OBS.app"; do
   if [[ -d "$obs_app" ]]; then
@@ -471,7 +509,7 @@ if [[ -z "$launched" ]]; then
   exit 1
 fi
 
-watch_startup "$((launch_at - 1))" "OBS" || { write_state "$WATCH_KIND"; exit 1; }
+watch_startup "OBS" newest_log_after "$logs_before" || { write_state "$WATCH_KIND"; exit 1; }
 case "$STOPPED_BY" in
   KILL) write_state force_quit_recovered ;;
   TERM) write_state recovered ;;
