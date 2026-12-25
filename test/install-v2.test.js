@@ -101,6 +101,29 @@ function pkg() {
 }
 
 const SHIMS = {
+  // Never the real ones: sudo only records and runs the other shims or plain file commands.
+  sudo: `#!/bin/sh
+echo "sudo $*" >> "$FAKE_STATE/calls.log"
+[ "$1" = -n ] && shift
+[ -f "$FAKE_STATE/no-sudo" ] && exit 1
+exec "$@"
+`,
+  chown: `#!/bin/sh
+echo "chown $*" >> "$FAKE_STATE/calls.log"
+`,
+  chflags: `#!/bin/sh
+echo "chflags $*" >> "$FAKE_STATE/calls.log"
+[ "$1" = uchg ] && echo "$2" >> "$FAKE_STATE/locked"
+exit 0
+`,
+  ls: `#!/bin/sh
+if [ "$1" = -lO ]; then
+  [ -e "$2" ] || exit 1
+  if grep -Fx -- "$2" "$FAKE_STATE/locked" >/dev/null 2>&1; then echo "-rw-r--r-- 1 root staff uchg 0 $2"; else echo "-rw-r--r-- 1 room staff - 0 $2"; fi
+  exit 0
+fi
+exec /bin/ls "$@"
+`,
   launchctl: `#!/bin/sh
 S="$FAKE_STATE"; echo "launchctl $*" >> "$S/calls.log"
 case "$1" in
@@ -227,7 +250,7 @@ async function sandbox({ fresh = false, unreadableOld = false } = {}) {
   const baseEnv = {
     HOME: home, TMPDIR: tmp, FAKE_STATE: stateDir,
     PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    ES_MINI_TOOL_DIRS: bin, ES_MINI_OBS_APP: obsApp,
+    ES_MINI_TOOL_DIRS: bin, ES_MINI_OBS_APP: obsApp, ES_MINI_SYS_ROOT: path.join(root, 'sys'),
     ES_MINI_READBACK_TIMEOUT: '4', ES_MINI_SETTLE_S: '1', ES_MINI_MIN_FREE_GIB: '1',
   };
   function run(script, args = [], env = {}) {
@@ -700,6 +723,50 @@ test('v2 --obs-launcher installs the launcher from the new runtime into Applicat
     assert.ok(la.includes(`<string>${dir}/obs-launcher.sh</string>`));
     assert.doesNotMatch(la, /Documents|__LAUNCHER_DIR__/);
     assert.match(r.calls, /defaults write com\.apple\.loginwindow TALLogoutSavesState -bool false/);
+  } finally { await sb.close(); }
+});
+
+function reopenFiles(sb) {
+  const byHost = path.join(sb.home, 'Library', 'Preferences', 'ByHost');
+  const group = path.join(sb.home, 'Library', 'Group Containers', 'group.com.apple.loginwindow.persistent-apps');
+  fs.mkdirSync(byHost, { recursive: true });
+  fs.mkdirSync(group, { recursive: true });
+  const files = [path.join(byHost, 'com.apple.loginwindow.ABC.plist'), path.join(group, 'persistantApps')];
+  for (const f of files) fs.writeFileSync(f, 'apps');
+  return files;
+}
+
+test('v2 --obs-launcher installs the boot cleanup job and empties and locks both reopen lists', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const files = reopenFiles(sb);
+    const r = await sb.run(V2, ['--yes', '--obs-launcher'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    const daemon = fs.readFileSync(path.join(sb.root, 'sys', 'Library', 'LaunchDaemons', 'com.es.obs-preboot.plist'), 'utf8');
+    assert.match(daemon, /<key>UserName<\/key>/);
+    assert.ok(daemon.includes(`<string>${sb.home}</string>`));
+    assert.doesNotMatch(daemon, /__/);
+    assert.match(r.calls, /chown root:wheel .*com\.es\.obs-preboot\.plist/);
+    assert.match(r.calls, /launchctl bootstrap system /);
+    for (const f of files) {
+      assert.equal(fs.readFileSync(f, 'utf8'), '');
+      assert.ok(r.calls.includes(`chflags uchg ${f}`), f);
+    }
+    assert.match(r.out, /obs boot cleanup: on/);
+    assert.match(r.out, /reopen lists: old: locked; macOS 27: locked/);
+  } finally { await sb.close(); }
+});
+
+test('v2 without the Mac password: install succeeds and says what is missing', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const files = reopenFiles(sb);
+    fs.writeFileSync(path.join(sb.stateDir, 'no-sudo'), '');
+    const r = await sb.run(V2, ['--yes', '--obs-launcher'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /obs boot cleanup: missing \(no admin password\)/);
+    assert.match(r.out, /reopen lists: old: not locked/);
+    assert.equal(fs.readFileSync(files[0], 'utf8'), 'apps');
   } finally { await sb.close(); }
 });
 

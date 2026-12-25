@@ -793,6 +793,89 @@ install_obs_launcher() {
       || warn "Could not clear the macOS list of apps to reopen at login."
   fi
   warn "Remove OBS from System Settings > General > Login Items to avoid duplicate launches."
+  install_boot_cleanup "$PROJECT_DIR"
+  lock_reopen_lists
+}
+
+# ---------- boot cleanup and reopen lists (need the Mac password) ----------
+BOOT_REPORT="not changed by this run"; REOPEN_REPORT="not changed by this run"
+SYS_DIR="${ES_MINI_SYS_ROOT:-}/Library/Application Support/es-mini-agent"
+DAEMON_PL="${ES_MINI_SYS_ROOT:-}/Library/LaunchDaemons/com.es.obs-preboot.plist"
+BOOT_LOG="${ES_MINI_SYS_ROOT:-}/Library/Logs/es-obs-preboot.log"
+
+# Only for the Mini's own home folder (tests set ES_MINI_SYS_ROOT and shim sudo).
+as_admin() {
+  if ( : < /dev/tty ) 2>/dev/null; then sudo "$@"; else sudo -n "$@" </dev/null; fi
+}
+system_steps_allowed() {
+  [ -n "${ES_MINI_SYS_ROOT:-}" ] || [ "$HOME" = "/Users/$(id -un)" ]
+}
+
+install_boot_cleanup() {
+  local src="$1" user tmp
+  BOOT_REPORT="missing"
+  if ! system_steps_allowed; then BOOT_REPORT="missing (not this user's home folder)"; return 0; fi
+  if [ ! -f "$src/obs-preboot.sh" ] || [ ! -f "$src/com.es.obs-preboot.plist" ]; then BOOT_REPORT="missing (files not in this release)"; return 0; fi
+  user="$(id -un)"
+  case "$user$HOME" in *[\&\|\<\>]*) BOOT_REPORT="missing (unusual user name)"; return 0 ;; esac
+  info "boot cleanup: needs the Mac password once"
+  if ! as_admin true; then
+    BOOT_REPORT="missing (no admin password)"; warn "obs boot cleanup: $BOOT_REPORT. Run again in Terminal: install.sh --obs-launcher"; return 0
+  fi
+  tmp="$(mktemp "$WORK/es-obs-preboot.XXXXXX")"
+  sed -e "s|__USER__|$user|g" -e "s|__SYS_DIR__|$SYS_DIR|g" -e "s|__HOME__|$HOME|g" "$src/com.es.obs-preboot.plist" > "$tmp"
+  if as_admin mkdir -p "$SYS_DIR" "$(dirname "$DAEMON_PL")" "$(dirname "$BOOT_LOG")" \
+    && as_admin cp "$src/obs-preboot.sh" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin chown root:wheel "$SYS_DIR" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin chmod 755 "$SYS_DIR" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin touch "$BOOT_LOG" && as_admin chown "$user" "$BOOT_LOG" \
+    && as_admin cp "$tmp" "$DAEMON_PL" \
+    && as_admin chown root:wheel "$DAEMON_PL" && as_admin chmod 644 "$DAEMON_PL"; then
+    as_admin launchctl bootout system/com.es.obs-preboot >/dev/null 2>&1 || true
+    if as_admin launchctl bootstrap system "$DAEMON_PL" && launchctl print system/com.es.obs-preboot >/dev/null 2>&1; then
+      BOOT_REPORT="on"; ok "obs boot cleanup: on"
+    else
+      BOOT_REPORT="missing (launchd did not load it)"; warn "obs boot cleanup: $BOOT_REPORT"
+    fi
+  else
+    BOOT_REPORT="missing (could not write the system files)"; warn "obs boot cleanup: $BOOT_REPORT"
+  fi
+}
+
+# Empty one of macOS's "apps to reopen" lists and lock it, so only the launcher opens OBS.
+# Prints: locked | needs Full Disk Access | failed (why)
+lock_list() {
+  local f="$1" seen
+  [ ! -L "$f" ] || { printf 'failed (it is a symlink)'; return 0; }
+  seen="$(ls -lO "$f" 2>/dev/null || true)"
+  [ -n "$seen" ] || { printf 'needs Full Disk Access'; return 0; }
+  case "$seen" in
+    *uchg*) case "$seen" in *" root "*) printf 'locked'; return 0 ;; esac
+      as_admin chflags nouchg "$f" || { printf 'failed (locked by another setting)'; return 0; } ;;
+  esac
+  if ! { : > "$f"; } 2>/dev/null; then as_admin cp /dev/null "$f" 2>/dev/null || { printf 'needs Full Disk Access'; return 0; }; fi
+  if ! { as_admin chown -h root "$f" && as_admin chmod 644 "$f" && as_admin chflags uchg "$f"; }; then printf 'failed (could not lock it)'; return 0; fi
+  seen="$(ls -lO "$f" 2>/dev/null || true)"
+  case "$seen" in *uchg*) printf 'locked' ;; *) printf 'failed (lock did not read back)' ;; esac
+}
+
+lock_reopen_lists() {
+  local f old="not found" new="not found" dir="$HOME/Library/Group Containers/group.com.apple.loginwindow.persistent-apps"
+  if ! system_steps_allowed || ! as_admin true; then
+    REOPEN_REPORT="old: not locked (no admin password); macOS 27: not locked (no admin password)"
+    warn "reopen lists: $REOPEN_REPORT"; return 0
+  fi
+  for f in "$HOME/Library/Preferences/ByHost"/com.apple.loginwindow.*.plist; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    old="$(lock_list "$f")"
+  done
+  if [ -d "$dir" ]; then
+    if ! ls "$dir" >/dev/null 2>&1; then new="needs Full Disk Access"
+    elif [ -e "$dir/persistantApps" ] || [ -L "$dir/persistantApps" ]; then new="$(lock_list "$dir/persistantApps")"; fi
+  fi
+  REOPEN_REPORT="old: $old; macOS 27: $new"
+  info "reopen list (old): $old"
+  info "reopen list (macOS 27): $new"
 }
 xml_escape() {
   local s="$1"
@@ -859,6 +942,9 @@ plist fields changed:${TOP_CHANGED:- (fresh plist)}
 backup: $BK
 old runtime backup: $RUNTIME_BACKUP
 OBS settings backup: $OBS_BACKUP
+obs boot cleanup: $BOOT_REPORT
+reopen lists: $REOPEN_REPORT
+macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown)
 warnings: ${WARNINGS:-none}
 rollback: /bin/bash "$BK/install.sh" --rollback "$BK"
 time (UTC): $TS

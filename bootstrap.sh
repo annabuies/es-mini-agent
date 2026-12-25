@@ -522,7 +522,10 @@ main() {
     args=(--rollback); [ -z "$ROLLBACK_DIR" ] || args=(--rollback "$ROLLBACK_DIR")
   else
     [ "$DRY" = 0 ] || args=(--dry-run)
-    [ "$FRESH" = 0 ] || args=(${args[@]+"${args[@]}"} --obs-launcher)
+    # A new Mini, or one that already has the launcher (so an update refreshes it).
+    if [ "$FRESH" != 0 ] || [ -f "$HOME/Library/LaunchAgents/com.es.obs-launcher.plist" ]; then
+      args=(${args[@]+"${args[@]}"} --obs-launcher)
+    fi
   fi
   info "running install.sh ${args[*]:-}"
   set +e

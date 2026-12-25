@@ -68,6 +68,23 @@ else
   info "Optional OBS launcher already gone."
 fi
 
+# Boot cleanup job and the locked "apps to reopen" lists (need the Mac password).
+SYS="${ES_MINI_SYS_ROOT:-}"
+if [[ -n "$SYS" || "$HOME" == "/Users/$(id -un)" ]]; then
+  if [[ -f "$SYS/Library/LaunchDaemons/com.es.obs-preboot.plist" ]]; then
+    sudo launchctl bootout system/com.es.obs-preboot >/dev/null 2>&1 || true
+    sudo rm -f "$SYS/Library/LaunchDaemons/com.es.obs-preboot.plist" "$SYS/Library/Application Support/es-mini-agent/obs-preboot.sh" \
+      && ok "Removed the OBS boot cleanup job" || warn "Could not remove the OBS boot cleanup job"
+  fi
+  for f in "$HOME/Library/Preferences/ByHost"/com.apple.loginwindow.*.plist \
+    "$HOME/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps"; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    case "$(ls -lO "$f" 2>/dev/null || true)" in
+      *uchg*) { sudo chflags nouchg "$f" && sudo rm -f "$f"; } && ok "Unlocked a macOS reopen list" || warn "Could not unlock $f" ;;
+    esac
+  done
+fi
+
 # 3. Kill any cloudflared quick tunnel pointed at a local agent.
 # We match any 'cloudflared tunnel --url http://localhost' process — this
 # covers both default port 8787 and any custom PORT.
