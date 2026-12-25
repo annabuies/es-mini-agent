@@ -29,6 +29,12 @@ function room(over = {}) {
   });
   return r;
 }
+/** Two missed checks a minute apart: the camera counts as gone. */
+async function gone(r, up, down) {
+  await r.comeback.observe(probe(up, down));
+  r.clock += 60_000;
+  await r.comeback.observe(probe(up, down));
+}
 
 test('first probe up: recalled once; up again: nothing; down then up: that camera only', async () => {
   const r = room();
@@ -36,10 +42,51 @@ test('first probe up: recalled once; up again: nothing; down then up: that camer
   assert.deepEqual(r.recalls, [['cam1', 'cam2']]);
   await r.comeback.observe(probe(['cam1', 'cam2']));
   assert.equal(r.recalls.length, 1);
-  await r.comeback.observe(probe(['cam1'], ['cam2']));
+  await gone(r, ['cam1'], ['cam2']);
   assert.equal(r.recalls.length, 1);
   await r.comeback.observe(probe(['cam1', 'cam2']));
   assert.deepEqual(r.recalls[1], ['cam2']);
+});
+
+test('one missed check does not move a framed camera; misses must be in a row', async () => {
+  const r = room();
+  await r.comeback.observe(probe(['cam1', 'cam2']));
+  for (let i = 0; i < 3; i += 1) {
+    r.clock += 60_000;
+    await r.comeback.observe(probe(['cam1'], ['cam2']));
+    r.clock += 60_000;
+    await r.comeback.observe(probe(['cam1', 'cam2']));
+  }
+  assert.equal(r.recalls.length, 1);
+});
+
+test('two checks a moment apart are one miss', async () => {
+  const r = room();
+  await r.comeback.observe(probe(['cam1']));
+  r.clock += 60_000;
+  await r.comeback.observe(probe([], ['cam1']));
+  r.clock += 500;
+  await r.comeback.observe(probe([], ['cam1']));
+  await r.comeback.observe(probe(['cam1']));
+  assert.equal(r.recalls.length, 1);
+});
+
+test('a camera unknown at the first check gets preset 1 at its first up', async () => {
+  const r = room();
+  await r.comeback.observe(probe([], ['cam1']));
+  await r.comeback.observe(probe(['cam1']));
+  assert.deepEqual(r.recalls, [['cam1']]);
+});
+
+test('a camera still waiting on OBS that misses one check gets preset 1 at its next up', async () => {
+  const r = room({ active: null });
+  await r.comeback.observe(probe(['cam1']));
+  r.clock += 60_000;
+  await r.comeback.observe(probe([], ['cam1']));
+  r.active = false;
+  r.clock += 60_000;
+  await r.comeback.observe(probe(['cam1']));
+  assert.deepEqual(r.recalls, [['cam1']]);
 });
 
 test('recording or paused: nothing, and nothing saved up for after the take', async () => {
@@ -101,10 +148,10 @@ test('a person\'s look in the last 2 minutes: nothing; older: recalled', async (
   await r.comeback.observe(probe(['cam1']));
   assert.deepEqual(r.recalls, []);
   r.clock += 120_000;
-  await r.comeback.observe(probe([], ['cam1']));
+  await gone(r, [], ['cam1']);
   await r.comeback.observe(probe(['cam1']));
   assert.deepEqual(r.recalls, [['cam1']]);
-  await r.comeback.observe(probe([], ['cam1']));
+  await gone(r, [], ['cam1']);
   await r.comeback.observe(probe(['cam1']));
   assert.equal(r.recalls.length, 2, 'its own recall does not count as a person');
 });

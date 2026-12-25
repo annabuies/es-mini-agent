@@ -1513,6 +1513,7 @@ const comeback = createCameraComeback({
     return (await getMasterRecordStatus(await getObsClient())).outputActive;
   },
   recall: (names) => queueComebackLook(names),
+  missGapMs: CAM_REACH_MS / 2,
 });
 
 // Op `obs_recover` (relay queue only, like remote_access).

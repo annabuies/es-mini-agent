@@ -2,7 +2,8 @@
 
 // Preset 1 when a camera comes back (a power cut leaves it at its home position).
 // A camera that goes from down, or unknown (the first probe after the agent
-// starts), to up gets look 1, for that camera only. The agent can restart in the
+// starts), to up gets look 1, for that camera only. A camera that was up is down
+// only after two missed checks in a row: one must not move a framed camera. The agent can restart in the
 // middle of a take, so its own memory is never proof: OBS must confirm that
 // nothing is recording. A comeback that a take, a pause or a person's look gets
 // in the way of is dropped, not saved up for later.
@@ -10,6 +11,9 @@
 const PERSON_LOOK_MS = 2 * 60 * 1000;
 // How long a camera waits for OBS to answer (the next probe asks again).
 const OBS_HOLD_MS = 10 * 60 * 1000;
+// Two checks closer together than this are one miss: the timed check and the one
+// after a config refresh can run a moment apart.
+const MISS_GAP_MS = 30 * 1000;
 const LOOK = '1';
 
 const has = (obj, key) => !!obj && Object.prototype.hasOwnProperty.call(obj, key);
@@ -20,8 +24,9 @@ const has = (obj, key) => !!obj && Object.prototype.hasOwnProperty.call(obj, key
  * recordingActive(): true / false from OBS, or null when it gives no answer.
  * recall(names): queues look 1 for those cameras.
  */
-function createCameraComeback({ busy, config, recordingActive, recall, now = Date.now, personLookMs = PERSON_LOOK_MS, holdMs = OBS_HOLD_MS, log = console.log }) {
+function createCameraComeback({ busy, config, recordingActive, recall, now = Date.now, personLookMs = PERSON_LOOK_MS, holdMs = OBS_HOLD_MS, missGapMs = MISS_GAP_MS, log = console.log }) {
   const seenUp = new Map(); // "name host" -> was up at the last probe
+  const missed = new Map(); // "name host" -> { count, at } since the last probe that found it
   const pending = new Map(); // name -> { unansweredAt }
   let personLookAt = null;
   let skipped = null;
@@ -81,9 +86,12 @@ function createCameraComeback({ busy, config, recordingActive, recall, now = Dat
     for (const camera of config().cameras || []) {
       const key = `${camera.name} ${camera.host}`;
       if ((reach.down || []).includes(camera.name)) {
-        seenUp.set(key, false);
-        pending.delete(camera.name);
+        const miss = missed.get(key) || { count: 0, at: null };
+        if (miss.at === null || now() - miss.at >= missGapMs) missed.set(key, { count: miss.count + 1, at: now() });
+        // A camera still waiting for its preset has not had it: ask again at its next up.
+        if (pending.delete(camera.name) || missed.get(key).count >= 2) seenUp.set(key, false);
       } else if ((reach.up || []).includes(camera.name)) {
+        missed.delete(key);
         if (seenUp.get(key) !== true) pending.set(camera.name, { unansweredAt: null });
         seenUp.set(key, true);
       }
@@ -101,4 +109,4 @@ function createCameraComeback({ busy, config, recordingActive, recall, now = Dat
   return { observe, configChanged, personLook, personRecent, cancel, skipped: () => skipped };
 }
 
-module.exports = { createCameraComeback, OBS_HOLD_MS, PERSON_LOOK_MS };
+module.exports = { createCameraComeback, MISS_GAP_MS, OBS_HOLD_MS, PERSON_LOOK_MS };
