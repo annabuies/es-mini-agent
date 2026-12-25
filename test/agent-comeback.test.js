@@ -134,7 +134,11 @@ test('agent: an op it does not know is answered unsupported, and nothing is run'
 const startRecordAt = (agent) => (agent.obsRequests.find((r) => r.type === 'StartRecord') || {}).at;
 const slow = (ms, status = 204) => (cams) => cams.forEach((c) => { c.recallMs = ms; c.recallStatus = status; });
 const bothRecalled = (cams) => waitFor(() => cams[0].recalls.length && cams[1].recalls.length, 8000, 'the comeback recall');
-const answered = (cams) => Math.max(...cams.map((c) => c.answeredAt));
+/** ms from the last recall answer to StartRecord; negative when the take began first. */
+async function recordedAfterRecall(agent, cams) {
+  await waitFor(() => cams.every((c) => c.answeredAt), 8000, 'the recall answers');
+  return startRecordAt(agent) - Math.max(...cams.map((c) => c.answeredAt));
+}
 
 for (const route of ['relay', 'http']) {
   test(`agent: a ${route} Start during a comeback recall records only after the look settle time`, { timeout: 30000 }, async (t) => {
@@ -143,7 +147,8 @@ for (const route of ['relay', 'http']) {
     const body = { session_ref: 'f1' };
     const out = await (route === 'relay' ? agent.poll('start', body) : agent.op('start', body));
     assert.equal(out.recording, true);
-    assert.ok(startRecordAt(agent) - answered(cams) >= 1450, `StartRecord ${startRecordAt(agent) - answered(cams)} ms after the recall answer`);
+    const after = await recordedAfterRecall(agent, cams);
+    assert.ok(after >= 1450, `StartRecord ${after} ms after the recall answer`);
   });
 }
 
@@ -151,7 +156,7 @@ test('agent: one camera of two answered ok: a Start still waits the settle time'
   const { agent, cams } = await room(t, { before: (c) => { slow(800)(c); c[1].recallStatus = 500; }, env: { LOOK_SETTLE_MS: '1500' } });
   await bothRecalled(cams);
   assert.equal((await agent.poll('start', { session_ref: 'f1' })).recording, true);
-  assert.ok(startRecordAt(agent) - answered(cams) >= 1450);
+  assert.ok(await recordedAfterRecall(agent, cams) >= 1450);
 });
 
 test('agent: every camera refused the comeback recall: a Start does not wait', { timeout: 30000 }, async (t) => {
