@@ -2907,7 +2907,8 @@ function trackComebackRecall(recall) {
       : null))
     .catch(() => {})
     .then(() => { comebackMoving -= 1; });
-  comebackSettled = Promise.all([comebackSettled, still]);
+  // then(): do not keep every earlier result nested in the chain.
+  comebackSettled = Promise.all([comebackSettled, still]).then(() => {});
 }
 
 async function waitForComebackCameras() {
