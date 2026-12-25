@@ -62,7 +62,7 @@ function lstart(epoch) {
 }
 
 function runLauncher({ markers = {}, bootAgo = 120, dockAgo = 60, noBootTime = false, fakeObs = 'auto', running = null,
-  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null } = {}) {
+  args = [], env = {}, sleepDir = null, ignoreTerm = false, devices = null, oldLogText = null, listing = null } = {}) {
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-obsrun-'));
   const bin = path.join(home, 'bin');
@@ -131,7 +131,10 @@ exit 0
   // devices: what system_profiler lists, one entry per call (the last one repeats).
   const listings = devices || [[]];
   listings.forEach((list, i) => fs.writeFileSync(path.join(home, `audio.${i}`), list.map((d) => `        ${d}:\n`).join('')));
+  // listing: shell run first by each call (slow or hung system_profiler).
   fs.writeFileSync(path.join(bin, 'system_profiler'), `#!/bin/sh
+echo "$@" >> "$HOME/audio.args"
+${listing || ''}
 n=$(cat "$HOME/audio.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$HOME/audio.n"
 f="$HOME/audio.$n"; [ -f "$f" ] || f="$HOME/audio.${listings.length - 1}"
 cat "$f"
@@ -156,10 +159,12 @@ cat "$f"
     let alive = null;
     if (obsPid) alive = /^[^Z\s]/.test(spawnSync('/bin/ps', ['-o', 'stat=', '-p', obsPid]).stdout.toString());
     const stateFile = path.join(support, 'es-mini-agent', 'obs-launcher-state.json');
+    const argsFile = path.join(home, 'audio.args');
+    const listed = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n') : [];
     const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
     return {
       out: r.stdout.toString(), err: r.stderr.toString(), status: r.status, boot, alive,
-      left: list(sentinel), archived, state,
+      left: list(sentinel), archived, state, listed,
       opened: fs.existsSync(openedFile) ? fs.readFileSync(openedFile, 'utf8').trim().split('\n') : [],
     };
   } finally {
@@ -371,6 +376,33 @@ test('cold login waits for the audio devices OBS uses, then opens OBS either way
   assert.equal(never.state.missing, 'Room Loopback');
   assert.equal(never.opened.length, 1);
   assert.equal(never.state.result, 'started');
+});
+
+// Audit r1 F2: the wait is wall-clock time, however long each listing takes.
+const elapsed = (fn) => { const from = Date.now(); const r = fn(); return { r, s: (Date.now() - from) / 1000 }; };
+
+test('slow device listings count against the audio wait', LAUNCHER_ON_MAC, () => {
+  const { r, s } = elapsed(() => runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '6' }, listing: '/bin/sleep 2', devices: [['Other']] }));
+  assert.ok(s < 14, `took ${s} s`);
+  assert.equal(r.state.missing, 'EVO8');
+  assert.equal(r.opened.length, 1);
+  assert.match(r.out, /audio: missing EVO8 after [6-9] s/);
+  assert.ok(r.listed.every((args) => /^-timeout ([3-9]|10) SPAudioDataType$/.test(args)), r.listed.join(' | '));
+});
+
+for (const [what, listing] of [['hangs', '/bin/sleep 40'], ['hangs and ignores TERM', "trap '' TERM; /bin/sleep 40"]]) {
+  test(`a device listing that ${what} is given up on, and OBS is still opened`, { ...LAUNCHER_ON_MAC, timeout: 60000 }, () => {
+    const { r, s } = elapsed(() => runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8', ES_OBS_AUDIO_WAIT_S: '4' }, listing }));
+    assert.ok(s < 14, `took ${s} s`);
+    assert.equal(r.opened.length, 1);
+    assert.equal(r.state.aud, 'missing');
+    assert.match(r.out, /macOS never answered with a device list/);
+  });
+}
+
+test('a listing with no answer does not undo the devices an earlier one showed', LAUNCHER_ON_MAC, () => {
+  const r = runLauncher({ env: { ES_OBS_AUDIO_DEVICES: 'EVO8,Room Loopback', ES_OBS_AUDIO_WAIT_S: '3' }, devices: [['EVO8'], []] });
+  assert.equal(r.state.missing, 'Room Loopback');
 });
 
 test('audio device names come from what OBS logged the last time it opened them', LAUNCHER_ON_MAC, () => {

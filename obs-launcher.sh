@@ -44,6 +44,7 @@ RECOVER=0
 STATE_DIR="$HOME/Library/Application Support/es-mini-agent"
 STATE_FILE="$STATE_DIR/obs-launcher-state.json"
 LOCK_DIR="$STATE_DIR/obs-launcher.lock"
+AUDIO_LIST_FILE="$STATE_DIR/obs-audio-list.txt"
 LAST_ALERT=""; AUD=""; AUD_MISSING=""; STOPPED_BY=""; WATCH_KIND=""
 
 first_pid() { local p; p="$("$@" 2>/dev/null || true)"; printf '%s' "${p%%$'\n'*}"; }
@@ -106,27 +107,54 @@ expected_audio_devices() {
   done < <(printf '%s' "$files" | sort -r) | sort -u
 }
 
+# What macOS lists now, written to $AUDIO_LIST_FILE, within $1 seconds. system_profiler
+# gets -timeout (it then reports what it has), and is stopped if it runs past that:
+# stock macOS has no `timeout` command. Never fails the launcher.
+list_audio_devices() {
+  local limit="$1" pid start=$SECONDS
+  { : > "$AUDIO_LIST_FILE"; } 2>/dev/null || return 0
+  system_profiler -timeout "$limit" SPAudioDataType > "$AUDIO_LIST_FILE" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    # Not waited for: a listing that ignores this must not hold OBS closed.
+    (( SECONDS - start <= limit )) || { kill "$pid" 2>/dev/null || true; return 0; }
+    sleep 0.2
+  done
+  wait "$pid" 2>/dev/null || true
+}
+
 # Wait for them, then go on either way: a missing device never blocks the room.
+# AUDIO_WAIT_S is wall-clock time, the listings included.
 wait_for_audio() {
-  local wanted waited=0 present name missing
+  local wanted start=$SECONDS retries=0 answered="" present name missing="" limit
   wanted="$(expected_audio_devices)"
   [[ -n "$wanted" ]] || { log "no audio device names known yet; not waiting"; return 0; }
   while :; do
-    present="$(system_profiler SPAudioDataType 2>/dev/null | sed -n 's/^        \([^ ].*\):$/\1/p' || true)"
-    missing=""
-    while IFS= read -r name; do
-      grep -Fx -- "$name" <<<"$present" >/dev/null || missing="$missing${missing:+, }$name"
-    done <<<"$wanted"
+    # One listing gets 10 s at most, less near the deadline, never under 3.
+    limit=$((AUDIO_WAIT_S - (SECONDS - start)))
+    (( limit < 10 )) || limit=10
+    (( limit > 3 )) || limit=3
+    list_audio_devices "$limit"
+    present="$(sed -n 's/^        \([^ ].*\):$/\1/p' "$AUDIO_LIST_FILE" 2>/dev/null || true)"
+    # A listing with no answer does not undo what an earlier one showed.
+    if [[ -n "$present" || -z "$answered" ]]; then
+      missing=""
+      while IFS= read -r name; do
+        grep -Fx -- "$name" <<<"$present" >/dev/null || missing="$missing${missing:+, }$name"
+      done <<<"$wanted"
+    fi
+    [[ -z "$present" ]] || answered=1
     [[ -n "$missing" ]] || break
-    (( waited < AUDIO_WAIT_S )) || break
+    (( SECONDS - start < AUDIO_WAIT_S )) || break
     sleep 2
-    waited=$((waited + 2))
+    retries=$((retries + 1))
   done
   if [[ -n "$missing" ]]; then
     AUD="missing"; AUD_MISSING="$missing"
-    log "audio: missing $missing after ${waited} s; opening OBS anyway"
-  elif (( waited > 0 )); then
-    AUD="waited"; log "audio: waited ${waited} s for every device"
+    [[ -n "$answered" ]] || log "audio: macOS never answered with a device list"
+    log "audio: missing $missing after $((SECONDS - start)) s; opening OBS anyway"
+  elif (( retries > 0 )); then
+    AUD="waited"; log "audio: waited $((SECONDS - start)) s for every device"
   else
     AUD="ok"; log "audio: every device is there"
   fi
