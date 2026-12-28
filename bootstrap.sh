@@ -85,6 +85,8 @@ ES Mac mini starter
 Options:
   --code [XXXX-XXXX]  setup code for a brand-new Mini (asked for when left out)
   --storage <file>    storage settings from Anna (Cloudflare R2); no setup code needed
+  --remote-login <account>   set up remote access: the account Anna signs in with
+  --remote-tailnet <name>    with --remote-login: accept only this Tailscale network
   --check             print what this Mac has and lacks, change nothing, then stop
   --dry-run           check everything, change nothing, use no setup code
   --no-relay          skip the preview relay
@@ -362,6 +364,64 @@ boot_storage_file() {
   grep '^AWS_ROLE_ARN=' "$out" >/dev/null || echo 'AWS_ROLE_ARN=' >> "$out"
 }
 
+# ---------- remote access and the Mac's own settings (read only, every call bounded) ----------
+# macOS has no `timeout`: perl sets an alarm that stays on the command it becomes.
+boot_timed() { local s="$1"; shift; perl -e 'alarm shift @ARGV; exec @ARGV; exit 127' "$s" "$@"; }
+# The account remote-access.js expects (its LOGIN_RE): an email, or Tailscale's name@github.
+boot_login_ok() { [[ "$1" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]]; }
+
+# The three settings that decide whether a Mini can be fixed from a desk. $1 = scratch folder.
+boot_mac_states() {
+  local out="$1/mac-state" rc who
+  rc=0; { boot_timed 8 nc -z -w 3 127.0.0.1 5900 </dev/null >/dev/null 2>&1; } 2>/dev/null || rc=$?
+  case "$rc" in
+    0) CHK_SHARING="on" ;;
+    1) CHK_SHARING="off (turn it on in System Settings > General > Sharing)" ;;
+    *) CHK_SHARING="not checked (no answer)" ;;
+  esac
+  rc=0; { boot_timed 8 defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser </dev/null >"$out" 2>&1; } 2>/dev/null || rc=$?
+  who="$(cat "$out" 2>/dev/null || true)"
+  if [ "$rc" = 0 ] && [ "$who" = "$(id -un)" ]; then CHK_AUTOLOGIN="on"
+  elif [ "$rc" = 0 ] && [ -n "$who" ]; then CHK_AUTOLOGIN="wrong: another user logs in by itself"
+  elif [ "$rc" = 1 ] && grep -F 'does not exist' "$out" >/dev/null; then CHK_AUTOLOGIN="off (after a restart somebody has to log in)"
+  else CHK_AUTOLOGIN="not checked (no answer)"; fi
+  rc=0; { boot_timed 8 fdesetup status </dev/null >"$out" 2>/dev/null; } 2>/dev/null || rc=$?
+  if [ "$rc" = 0 ] && grep -F 'FileVault is Off' "$out" >/dev/null; then CHK_FILEVAULT="off"
+  elif [ "$rc" = 0 ] && grep -F 'FileVault is On' "$out" >/dev/null; then CHK_FILEVAULT="on (after a restart the Mini waits for the password)"
+  else CHK_FILEVAULT="not checked (no answer)"; fi
+}
+
+# Sets up or checks remote access with the installed agent's own remote-access.js, and puts
+# the state in CHK_RA. The sign-in link goes from that program to the screen only: nothing it
+# prints is shown, and only its one RA=<word> line is read.
+# boot_remote_access <plist> <scratch folder> <screen> <seconds> <login or ''> <tailnet or ''>
+boot_remote_access() {
+  local pl="$1" out="$2/remote-access.out" screen="$3" max="$4" login="$5" tailnet="$6" wd node word="" args
+  wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$pl" 2>/dev/null || true)"
+  node="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$pl" 2>/dev/null || true)"
+  if [ -z "$wd" ] || [ ! -f "$wd/remote-access.js" ] || [ ! -x "$node" ]; then
+    CHK_RA="missing (no installed agent that has remote access)"; return 0
+  fi
+  args=(installer --plist "$pl" --screen "$screen")
+  [ -z "$login" ] || args=(${args[@]+"${args[@]}"} --login "$login")
+  [ -z "$tailnet" ] || args=(${args[@]+"${args[@]}"} --tailnet "$tailnet")
+  : > "$out"
+  { boot_timed "$max" "$node" "$wd/remote-access.js" "${args[@]}" </dev/null >"$out" 2>/dev/null; } 2>/dev/null || true
+  word="$(sed -n 's/^RA=\([a-z_]*\)$/\1/p' "$out" | tail -1)"
+  case "$word" in
+    connected) CHK_RA="connected" ;;
+    sign_in_needed) CHK_RA="sign-in needed (run the line again to see the link)" ;;
+    not_set_up) CHK_RA="missing (not set up)" ;;
+    wrong_account) CHK_RA="missing (another account signed in and was signed out)" ;;
+    needs_approval) CHK_RA="missing (waiting for approval in the Tailscale console)" ;;
+    busy) CHK_RA="missing (the Mini was busy or the agent did not answer)" ;;
+    unsupported_arch|macos_too_old) CHK_RA="missing (needs an Apple silicon Mac with macOS 15 or later)" ;;
+    download_*|hash_mismatch|extract_failed|version_check_failed) CHK_RA="missing (the download did not finish or did not check out)" ;;
+    ''|no_answer) CHK_RA="missing (no answer)" ;;
+    *) CHK_RA="missing (setup failed: $word)" ;;
+  esac
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -380,10 +440,14 @@ main() {
 
   # Test hooks: only honoured with ES_BOOT_TEST=1 (the test suite). Never set on a Mini.
   local TTY_IN=/dev/tty SKIP_ARCH=0
+  # Where the remote access sign-in link is shown, and how long that whole step may take.
+  local TTY_OUT=/dev/tty RA_MAX=840
   local BOOT_TOOL_DIRS=(/opt/homebrew/bin /usr/local/bin)
   local BOOT_OBS_APP="/Applications/OBS.app" BOOT_SYS_PLUGINS="/Library/Application Support/obs-studio/plugins"
   if [ "${ES_BOOT_TEST:-}" = "1" ]; then
     TTY_IN="${ES_BOOT_TTY:-/dev/tty}"
+    TTY_OUT="${ES_BOOT_SCREEN:-$TTY_IN.screen}"
+    RA_MAX="${ES_BOOT_RA_MAX:-60}"
     BOOT_API="${ES_BOOT_API:-$BOOT_API}"
     SKIP_ARCH=1
     # Under test, never look at this machine's own Homebrew, OBS or plugin folder.
@@ -393,6 +457,7 @@ main() {
   fi
 
   local STORAGE="" STORAGE_GIVEN=0
+  local RA_LOGIN="" RA_TAILNET="" RA_GIVEN=0 RA_TAILNET_GIVEN=0
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0
   local PREP_DID="" SUDO_KEEP="" NEED_TOOLS=0 NEED_OBS=0 NEED_POWER=0
   # Set the moment the cloud accepts a code (the room's key is bound then): every stop after it says so.
@@ -404,6 +469,10 @@ main() {
       --code=*) CODE="${1#--code=}"; [ -n "$CODE" ] || CODE_ASK=1 ;;
       --storage) STORAGE_GIVEN=1; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then STORAGE="$2"; shift; fi ;;
       --storage=*) STORAGE_GIVEN=1; STORAGE="${1#--storage=}" ;;
+      --remote-login) RA_GIVEN=1; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then RA_LOGIN="$2"; shift; fi ;;
+      --remote-login=*) RA_GIVEN=1; RA_LOGIN="${1#--remote-login=}" ;;
+      --remote-tailnet) RA_TAILNET_GIVEN=1; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then RA_TAILNET="$2"; shift; fi ;;
+      --remote-tailnet=*) RA_TAILNET_GIVEN=1; RA_TAILNET="${1#--remote-tailnet=}" ;;
       --dry-run) DRY=1 ;;
       --check) CHECK=1 ;;
       --no-relay) NO_RELAY=1 ;;
@@ -477,6 +546,11 @@ main() {
   if [ "$STORAGE_GIVEN" = 1 ]; then
     [ -n "$STORAGE" ] || stop "--storage needs the file Anna sent (like --storage ~/Downloads/es-r2.env)"
     [ "$ROLLBACK" = 0 ] || stop "--storage and --rollback do not go together"
+  fi
+  if [ "$RA_GIVEN$RA_TAILNET_GIVEN" != 00 ]; then
+    [ "$ROLLBACK" = 0 ] || stop "--remote-login and --rollback do not go together"
+    boot_login_ok "$RA_LOGIN" || stop "--remote-login needs the account Anna gives you (like name@example.com)"
+    [ "$RA_TAILNET_GIVEN" = 0 ] || [[ "$RA_TAILNET" =~ ^[A-Za-z0-9._%+@-]{1,190}$ ]] || stop "--remote-tailnet needs the network name Anna gives you"
   fi
   [ "$(uname -s)" = Darwin ] || stop "this is for macOS only"
   [ "$SKIP_ARCH" = 1 ] || [ "$(uname -m)" = arm64 ] || stop "this Mini is not Apple silicon (arm64)"
@@ -681,6 +755,20 @@ main() {
       printf 'AUDIO_MICS=%s\n' "$mic_list" >> "$CFG"
       ASKED="$ASKED AUDIO_MICS"
     fi
+    # Remote access: only the account's name is asked. It never goes into the agent's plist.
+    if [ "$RA_GIVEN" = 0 ]; then
+      local ra=""
+      tries=0
+      while [ "$tries" -lt 3 ]; do
+        printf '%sRemote access: the account Anna signs in with (like name@example.com). Anna gives it to you. Not given? Press Return:%s ' "$BOLD" "$RST" >&2
+        IFS= read -r ra <&3 || true
+        ra="${ra%$'\r'}"
+        [ -n "$ra" ] || break
+        if boot_login_ok "$ra"; then RA_LOGIN="$ra"; break; fi
+        warn "that is not an account name. Type it as Anna wrote it, with the @."
+        tries=$((tries + 1))
+      done
+    fi
   elif [ "$MODE" = new ]; then
     # Dry run on a new Mini: no code is used. Placeholders let install.sh check its plan;
     # a dry run writes nothing, so they never reach a plist.
@@ -799,7 +887,21 @@ main() {
     fi
   fi
 
-  # ---------- 8. report ----------
+  # ---------- 8. remote access, and what it needs from the Mac ----------
+  # A step that cannot finish never stops the run: its line says missing or not checked.
+  local CHK_RA="not checked" CHK_SHARING="not checked" CHK_AUTOLOGIN="not checked" CHK_FILEVAULT="not checked"
+  boot_mac_states "$WORK"
+  if [ "$DRY" = 1 ]; then CHK_RA="not checked (dry run)"
+  elif [ "$ROLLBACK" = 1 ]; then CHK_RA="not checked (rollback)"
+  elif [[ "$RESULT" != SUCCESS && "$RESULT" != ALREADY* && "$RESULT" != DONE* ]]; then CHK_RA="not checked (the install did not finish)"
+  elif [ ! -f "$PL" ]; then CHK_RA="missing (no installed agent that has remote access)"
+  else
+    info "remote access: checking (the first setup downloads about 16 MB)"
+    boot_remote_access "$PL" "$WORK" "$TTY_OUT" "$RA_MAX" "$RA_LOGIN" "$RA_TAILNET"
+    info "remote access: $CHK_RA"
+  fi
+
+  # ---------- 9. report ----------
   local EXIT=0 SUMMARY
   case "$RESULT" in
     SUCCESS|ALREADY*|DRY*|DONE*|ROLLED\ BACK) EXIT=0 ;;
@@ -863,6 +965,10 @@ preview relay: $RELAY
 uploads: $CHK_UP
 lights: $CHK_LIGHTS
 mics: $CHK_MICS
+remote access: $CHK_RA
+screen sharing: $CHK_SHARING
+automatic login: $CHK_AUTOLOGIN
+FileVault: $CHK_FILEVAULT
 time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ==================================
 EOF
@@ -874,6 +980,15 @@ No new setup code is needed. Delete the file afterwards.
   curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --storage ~/Downloads/es-r2.env
 EOF
   fi
+  case "$CHK_RA" in
+    missing*)
+      cat <<'EOF'
+NEXT for remote access: run this line with the account Anna gives you in place of ACCOUNT, and
+open the link it shows. No new setup code is needed.
+  curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --remote-login ACCOUNT
+EOF
+      ;;
+  esac
   [ "$EXIT" = 1 ] || printf 'Send Anna everything from the ===== ES MINI INSTALL REPORT ===== line to the end.\n'
   exit "$EXIT"
 }
