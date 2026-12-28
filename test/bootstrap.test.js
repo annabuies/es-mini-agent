@@ -426,6 +426,44 @@ test('--dry-run on a new Mini uses no code and passes --dry-run with placeholder
   assert.match(r.out, /agent: DRY RUN/);
 });
 
+test('a Mini on a newer agent is not taken back: stop before any download, --allow-older for going back on purpose', SKIP, (t) => {
+  // The sandbox release is 2026.12.25-1.
+  const sb = sandbox(t);
+  const dir = path.join(sb.root, 'runtime');
+  fs.mkdirSync(dir);
+  const runs = (version) => {
+    fs.writeFileSync(path.join(dir, 'server.js'), version ? `const AGENT_VERSION = '${version}';\n` : 'no version here\n');
+    sb.existingMini('bench-1', {}, { dir, node: process.execPath });
+    fs.rmSync(path.join(sb.state, 'install-argv'), { force: true });
+    fs.rmSync(path.join(sb.state, 'curl-argv'), { force: true });
+  };
+  for (const newer of ['2026.12.25-2', '2026.12.25-10', '2026.12.28-1', '2027.01.02-1']) {
+    runs(newer);
+    for (const args of [['--no-relay'], ['--no-relay', '--dry-run']]) {
+      const r = sb.run(args);
+      assert.equal(r.code, 1, `${newer}: ${r.out}`);
+      assert.match(r.out, new RegExp(`runs agent ${newer}, newer than this release \\(2026\\.12\\.25-1\\)`));
+      assert.match(r.out, /STOPPED: nothing was changed/);
+      assert.equal(sb.has('install-argv'), false);
+      assert.equal(sb.has('curl-argv'), false, 'nothing is downloaded');
+    }
+    const forced = sb.run(['--no-relay', '--allow-older']);
+    assert.equal(forced.code, 0, forced.out);
+    assert.match(forced.out, new RegExp(`over the newer ${newer} \\(--allow-older\\)`));
+    assert.equal(sb.has('install-argv'), true);
+  }
+  for (const same of ['2026.12.25-1', '2026.12.16-2', '2026.11.09-1']) {
+    runs(same);
+    const r = sb.run(['--no-relay']);
+    assert.equal(r.code, 0, `${same}: ${r.out}`);
+    assert.doesNotMatch(r.out, /newer|not checked \(it could not/);
+  }
+  runs('');
+  const unread = sb.run(['--no-relay']);
+  assert.equal(unread.code, 0, unread.out);
+  assert.match(unread.out, /installed version: not checked/);
+});
+
 test('--list-obs-backups and --restore-obs go to install.sh alone: no code, no questions, no relay', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();

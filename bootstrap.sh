@@ -36,6 +36,7 @@
 #   --check             print what this Mac has and lacks, change nothing, then stop
 #   --dry-run           check everything, change nothing, use no setup code
 #   --no-relay          skip the preview relay
+#   --allow-older       install even when the Mini runs a newer agent (only when Anna says so)
 #   --rollback [dir]    put the previous agent back (passed to install.sh)
 #   --help              this text
 #
@@ -94,6 +95,7 @@ Options:
   --check             print what this Mac has and lacks, change nothing, then stop
   --dry-run           check everything, change nothing, use no setup code
   --no-relay          skip the preview relay
+  --allow-older       install even over a newer agent (only when Anna says so)
   --rollback [dir]    put the previous agent back
   --help              this text
 
@@ -459,6 +461,26 @@ boot_room_report() {
     || printf 'room read-back: not checked (no answer)\n'
 }
 
+# The version of the agent this Mini has, from the code its plist runs (an `update` changes
+# that file, not the folder's name). Prints nothing when it cannot be read.
+boot_installed_version() {   # <plist>
+  local wd
+  wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$1" 2>/dev/null || true)"
+  [ -n "$wd" ] && [ -r "$wd/server.js" ] || return 0
+  sed -n "s/^const AGENT_VERSION = '\([0-9.-]*\)';.*/\1/p" "$wd/server.js" 2>/dev/null | head -1
+}
+# True when release $1 is older than $2, both YYYY.MM.DD-N, compared number by number.
+boot_older() {
+  local i a=() b=()
+  IFS='.-' read -r -a a <<< "$1"
+  IFS='.-' read -r -a b <<< "$2"
+  for i in 0 1 2 3; do
+    [ "$((10#${a[$i]}))" -ge "$((10#${b[$i]}))" ] || return 0
+    [ "$((10#${a[$i]}))" -le "$((10#${b[$i]}))" ] || return 1
+  done
+  return 1
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -498,7 +520,7 @@ main() {
   local STORAGE="" STORAGE_GIVEN=0
   local RA_LOGIN="" RA_TAILNET="" RA_GIVEN=0 RA_TAILNET_GIVEN=0
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0
-  local OBS_OP="" OBS_DIR=""
+  local OBS_OP="" OBS_DIR="" OLDER_OK=0
   local PREP_DID="" SUDO_KEEP="" NEED_TOOLS=0 NEED_OBS=0 NEED_POWER=0
   # Set the moment the cloud accepts a code (the room's key is bound then): every stop after it says so.
   local CODE_USED="not used" REPORTED=0
@@ -516,6 +538,7 @@ main() {
       --dry-run) DRY=1 ;;
       --check) CHECK=1 ;;
       --no-relay) NO_RELAY=1 ;;
+      --allow-older) OLDER_OK=1 ;;
       --rollback)
         ROLLBACK=1
         if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then ROLLBACK_DIR="$2"; shift; fi ;;
@@ -545,7 +568,7 @@ main() {
   # The saved OBS settings: install.sh does the work, with nothing else asked for or changed.
   if [ -n "$OBS_OP" ]; then
     [ "$OBS_OP" != two ] || stop "use --list-obs-backups or --restore-obs, one of them"
-    [ "$CHECK$DRY$ROLLBACK$CODE_ASK$STORAGE_GIVEN$RA_GIVEN$RA_TAILNET_GIVEN" = 0000000 ] && [ -z "$CODE" ] \
+    [ "$CHECK$DRY$ROLLBACK$CODE_ASK$STORAGE_GIVEN$RA_GIVEN$RA_TAILNET_GIVEN$OLDER_OK" = 00000000 ] && [ -z "$CODE" ] \
       || stop "$OBS_OP goes on its own: leave out the other options"
   fi
 
@@ -629,6 +652,19 @@ main() {
     stop "this Mini has no ES agent yet. A brand-new Mini needs a setup code for its room: ask Anna, then run the line with --code at the end."
   fi
   ok "preflight: macOS, $( [ "$SKIP_ARCH" = 1 ] && echo test || uname -m ), user $(id -un), terminal ok, mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')"
+
+  # Never put an older agent over a newer one by accident: the install line can point at an
+  # older release than the one a Mini was given by hand (28 Dec 2026: 11.09 against 12.25).
+  if [ "$MODE" = update ]; then
+    local have pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$'
+    have="$(boot_installed_version "$PL")"
+    if ! [[ "$have" =~ $pattern && "$ES_BOOT_VERSION" =~ $pattern ]]; then
+      warn "installed version: not checked (it could not be read), so an older release would not be stopped"
+    elif boot_older "$ES_BOOT_VERSION" "$have"; then
+      [ "$OLDER_OK" = 1 ] || stop "this Mini runs agent $have, newer than this release ($ES_BOOT_VERSION). Send Anna this window. Only if she says to go back, run the line again with --allow-older at the end."
+      warn "installing $ES_BOOT_VERSION over the newer $have (--allow-older)"
+    fi
+  fi
 
   # The storage file is checked first, so a wrong file never uses up a setup code.
   if [ "$STORAGE_GIVEN" = 1 ]; then
