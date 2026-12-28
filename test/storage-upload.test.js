@@ -2,7 +2,11 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { contentTypeForKey, defaultAwsEndpoint } = require('../storage-upload');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { contentTypeForKey } = require('../storage-upload');
 
 test('contentTypeForKey identifies inline-playable audio and video uploads', () => {
   assert.equal(contentTypeForKey('recordings/bench-1/audio/take-mic1.m4a'), 'audio/mp4');
@@ -14,14 +18,21 @@ test('contentTypeForKey identifies inline-playable audio and video uploads', () 
   assert.equal(contentTypeForKey('recordings/bench-1/notes.txt'), null);
 });
 
-test('defaultAwsEndpoint: an AWS bucket with no S3_ENDPOINT gets the region address (The Florence uploaded nothing, 2026-12-17)', () => {
-  assert.equal(defaultAwsEndpoint({ S3_BUCKET: 'b', S3_REGION: 'us-east-1' }), 'https://s3.us-east-1.amazonaws.com');
-  assert.equal(defaultAwsEndpoint({ S3_BUCKET: 'b', S3_REGION: 'eu-west-2' }), 'https://s3.eu-west-2.amazonaws.com');
-  assert.equal(defaultAwsEndpoint({ S3_BUCKET: 'b' }), 'https://s3.us-east-1.amazonaws.com', 'no region = us-east-1');
-  // never for R2, never without a bucket, never from a region that is not one
-  assert.equal(defaultAwsEndpoint({ S3_BUCKET: 'b', R2_ENDPOINT: 'https://x.r2.cloudflarestorage.com' }), '');
-  assert.equal(defaultAwsEndpoint({ R2_BUCKET: 'b', S3_BUCKET: 'b' }), '');
-  assert.equal(defaultAwsEndpoint({ S3_REGION: 'us-east-1' }), '');
-  assert.equal(defaultAwsEndpoint({ S3_BUCKET: 'b', S3_REGION: 'evil.com/x' }), '');
-  assert.equal(defaultAwsEndpoint({}), '');
+test('the agent never builds a storage address: a bucket with no S3_ENDPOINT means uploads are off', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-noaddr-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    cwd: home,
+    env: { PATH: '/usr/bin:/bin', HOME: home, PORT: '0', BUILDING_ID: 't', RECORD_CONTROL_KEY: 'k',
+      S3_BUCKET: 'b', S3_REGION: 'us-east-1', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's' },
+  });
+  t.after(() => child.kill('SIGKILL'));
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const until = Date.now() + 20000;
+  while (!/uploads: off|amazonaws|listening/i.test(out) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!out.includes('amazonaws'), out);
+  assert.match(out, /uploads: off, no storage address/);
 });

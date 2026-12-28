@@ -95,7 +95,7 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   const r = sb.run(['--code'], answers);
   assert.equal(r.code, 0, r.out);
   // the code went to the endpoint in the body, normalised, never on a command line
-  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}"}`);
+  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}","accepts":["S3_ENDPOINT"]}`);
   assert.ok(!sb.read('curl-argv').includes(CODE));
   // install.sh got the pinned release and --obs-launcher (fresh Mini), nothing else
   assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
@@ -110,9 +110,9 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   assert.ok(cfg.includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
   assert.ok(cfg.includes(`PTZ_HTTP_USER=admin\nPTZ_HTTP_PASS=${TYPED.ptzPass}\n`));
   assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`), 'http:// added to a bare address');
-  // uploads: the code brings bucket + region, the starter adds the endpoint (no typing)
-  assert.ok(cfg.includes('S3_ENDPOINT=https://s3.us-east-1.amazonaws.com\n'));
-  assert.match(r.out, /uploads: AWS S3 in us-east-1 \(address set for you, nothing to type\)/);
+  // uploads: today's cloud answer has no address, and the starter never builds one
+  assert.ok(!cfg.includes('S3_ENDPOINT'));
+  assert.match(r.out, /uploads: missing \(the setup code brought no storage address\)/);
   assert.ok(cfg.includes('AUDIO_MICS=Mic 1,Mic 2\n'), 'mics trimmed, in order');
   // install.sh's stdin is not the piped script
   assert.equal(sb.read('install-stdin'), '');
@@ -144,7 +144,7 @@ test('empty answers leave optional keys out; the power strip is skipped by defau
   assert.equal(r.code, 0, r.out);
   const keys = sb.read('cfg-content').trim().split('\n').map((l) => l.split('=')[0]);
   assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_RECORD_DIR', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
-    'S3_ENDPOINT', 'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
+    'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
   assert.match(r.out, /power strip: skipped, so the app cannot switch the lights in this room/);
   assert.match(r.out, /room values typed \(names only\): none/);
   // PTZ password is only asked when a PTZ user was given: only the OBS read was hidden
@@ -225,7 +225,8 @@ test('report room check (update): uploads from the region, bare strip address re
   sb.set('install-mode', 'already');
   const r = sb.run([], '');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^uploads: on \(s3\.us-east-1\.amazonaws\.com, from the region\)$/m);
+  assert.match(r.out, /^uploads: missing: no storage address, recordings stay on this Mini \(tell Anna\)$/m);
+  assert.match(r.out, /bash -s -- --storage ~\/Downloads\/es-r2\.env$/m);
   assert.match(r.out, /^lights: power strip http:\/\/192\.168\.1\.250$/m);
   assert.match(r.out, /^mics: Mic 1,Mic 2$/m);
 });
@@ -515,3 +516,74 @@ test('--dry-run with a certificate waiting leaves HOME as it was: no relay kit i
   assert.deepEqual(sb.leftovers(), []);
 });
 
+// ---------- storage address (28 Dec 2026: Cloudflare R2; Amazon is suspended) ----------
+const R2 = 'https://0123abcd.r2.cloudflarestorage.com';
+const STORAGE_FILE = [`S3_ENDPOINT=${R2}`, 'S3_BUCKET=es-session-captures', 'S3_ACCESS_KEY_ID=TEST-KEY-r2id',
+  'S3_SECRET_ACCESS_KEY=TEST-KEY-r2secret', ''].join('\n');
+const storageFile = (sb, text = STORAGE_FILE) => { const f = path.join(sb.root, 'es-r2.env'); fs.writeFileSync(f, text); return f; };
+
+test('the starter asks the cloud for the storage address and takes an R2 one', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: R2, S3_REGION: 'auto' }));
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(sb.read('enroll-body')).accepts, ['S3_ENDPOINT']);
+  assert.ok(sb.read('cfg-content').includes(`S3_ENDPOINT=${R2}\n`));
+  assert.match(r.out, /uploads: storage address received/);
+  assert.ok(!sb.read('cfg-content').includes('amazonaws'));
+});
+
+test('a storage address that is not https R2 is left out, and the install goes on', SKIP, (t) => {
+  for (const bad of ['https://evil.example.com', 'http://0123abcd.r2.cloudflarestorage.com', `${R2}/bucket`,
+    'https://user@0123abcd.r2.cloudflarestorage.com', 'https://0123abcd.r2.cloudflarestorage.com.evil.com',
+    'https://s3.us-east-1.amazonaws.com']) {
+    const sb = sandbox(t);
+    sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: bad }));
+    const r = sb.run(['--code', CODE]);
+    assert.equal(r.code, 0, `${bad}: ${r.out}`);
+    assert.ok(!sb.read('cfg-content').includes('S3_ENDPOINT'), bad);
+    assert.match(r.out, /not a Cloudflare R2 address, so it was left out/, bad);
+  }
+  const sb = sandbox(t);
+  sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: `${R2}\nNODE_OPTIONS=x` }));
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /setting S3_ENDPOINT has a line break/);
+  assert.ok(!sb.has('install-argv'));
+});
+
+test('--storage wins over the cloud on a new Mini, and needs no code on a set-up one', SKIP, (t) => {
+  const fresh = sandbox(t);
+  const r = fresh.run(['--code', CODE, '--storage', storageFile(fresh)]);
+  assert.equal(r.code, 0, r.out);
+  const cfg = fresh.read('cfg-content');
+  for (const line of [`S3_ENDPOINT=${R2}`, 'S3_BUCKET=es-session-captures', 'S3_REGION=auto', 'AWS_ROLE_ARN=',
+    'S3_ACCESS_KEY_ID=TEST-KEY-r2id']) assert.ok(cfg.split('\n').includes(line), line);
+  assert.equal(cfg.match(/^S3_BUCKET=/gm).length, 1, 'the cloud bucket is replaced, not kept beside it');
+  assert.ok(!cfg.includes('es-recordings') && !r.out.includes('TEST-KEY-r2'));
+
+  const mini = sandbox(t);
+  mini.existingMini();
+  const u = mini.run(['--storage', storageFile(mini)]);
+  assert.equal(u.code, 0, u.out);
+  assert.equal(mini.read('cfg-mode').trim(), '600');
+  assert.ok(mini.read('cfg-content').includes(`S3_ENDPOINT=${R2}\n`));
+  assert.ok(!mini.has('enroll-body'), 'no code, no call');
+  assert.deepEqual(mini.leftovers(), []);
+});
+
+test('a wrong storage file stops before the code is used', SKIP, (t) => {
+  for (const [text, why] of [
+    ['S3_BUCKET=b\n', /S3_ENDPOINT is missing/],
+    [STORAGE_FILE.replace(R2, 'https://s3.us-east-1.amazonaws.com'), /not a Cloudflare R2 address/],
+    [`${STORAGE_FILE}NODE_OPTIONS=x\n`, /not a storage setting/],
+  ]) {
+    const sb = sandbox(t);
+    const r = sb.run(['--code', CODE, '--storage', storageFile(sb, text)]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, why);
+    assert.match(r.out, /nothing was changed/);
+    assert.ok(!sb.has('enroll-body') && !sb.has('install-argv'));
+    assert.ok(!r.out.includes('TEST-KEY-r2'));
+  }
+});

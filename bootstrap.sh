@@ -8,6 +8,8 @@
 #     (it asks for the code; you can also put it after --code)
 #   what this Mac has and lacks (changes nothing):
 #     curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --check
+#   put the storage settings in (Anna sends the file; no setup code needed):
+#     curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --storage ~/Downloads/es-r2.env
 #
 # Run it in Terminal on the Mini itself, not over SSH.
 #
@@ -28,6 +30,7 @@
 #
 # Options:
 #   --code [XXXX-XXXX]  setup code for a brand-new Mini (asked for when left out)
+#   --storage <file>    storage settings from Anna (Cloudflare R2); they win over the cloud's
 #   --check             print what this Mac has and lacks, change nothing, then stop
 #   --dry-run           check everything, change nothing, use no setup code
 #   --no-relay          skip the preview relay
@@ -61,9 +64,12 @@ BOOT_BREW_INSTALLER="https://raw.githubusercontent.com/Homebrew/install/HEAD/ins
 # Setup code: 8 characters from this alphabet (no 0 O 1 I L), shown as XXXX-XXXX.
 BOOT_CODE_RE='^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'
 # The only setting names a setup code may bring (same list as es-os-app api/mini-enroll.js
-# SETTINGS_ALLOW). Anything else is refused, so even a wrong answer from the cloud can
-# never set NODE_OPTIONS, PATH or any other key in the agent's plist.
-BOOT_CLOUD_KEYS=" BUILDING_ID RECORD_CONTROL_KEY OBS_SOURCES UPLOAD_CONFIRMED_WEBHOOK_URL S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET S3_REGION "
+# SETTINGS_ALLOW, plus S3_ENDPOINT, which the cloud sends only to a starter that asks for it).
+# Anything else is refused, so even a wrong answer from the cloud can never set NODE_OPTIONS,
+# PATH or any other key in the agent's plist.
+BOOT_CLOUD_KEYS=" BUILDING_ID RECORD_CONTROL_KEY OBS_SOURCES UPLOAD_CONFIRMED_WEBHOOK_URL S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET S3_REGION S3_ENDPOINT "
+# What a --storage file may set, and what it replaces from the cloud's answer.
+BOOT_STORAGE_KEYS=" S3_ENDPOINT S3_BUCKET S3_REGION S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY AWS_ROLE_ARN "
 
 boot_usage() {
   cat <<'EOF'
@@ -78,6 +84,7 @@ ES Mac mini starter
 
 Options:
   --code [XXXX-XXXX]  setup code for a brand-new Mini (asked for when left out)
+  --storage <file>    storage settings from Anna (Cloudflare R2); no setup code needed
   --check             print what this Mac has and lacks, change nothing, then stop
   --dry-run           check everything, change nothing, use no setup code
   --no-relay          skip the preview relay
@@ -311,6 +318,38 @@ boot_mic_list() {
   printf '%s' "$out"
 }
 
+# The only storage address the starter accepts: a Cloudflare R2 account host over https, with
+# no path, port or user name. A wrong answer can then never send footage anywhere else, and
+# there is no Amazon address to fall back to.
+boot_r2_url() { [[ "$1" =~ ^https://[a-z0-9]+\.r2\.cloudflarestorage\.com$ ]]; }
+
+# A --storage file: KEY=VALUE lines, only the storage names, read literally, never printed.
+# Writes the cleaned lines to $2. Fails with a reason on stdout (never a value).
+boot_storage_file() {
+  local src="$1" out="$2" line k v seen=" " n=0
+  [ -f "$src" ] || { echo "file not found"; return 1; }
+  : > "$out"
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    case "$line" in ''|'#'*) continue ;; esac
+    line="${line#export }"
+    k="${line%%=*}"; v="${line#*=}"
+    [ "$k" != "$line" ] || { echo "line $n has no '='"; return 1; }
+    case "$BOOT_STORAGE_KEYS" in *" $k "*) ;; *) echo "line $n is not a storage setting"; return 1 ;; esac
+    case "$v" in \"*\") v="${v#\"}"; v="${v%\"}" ;; \'*\') v="${v#\'}"; v="${v%\'}" ;; esac
+    [ "$k" != S3_ENDPOINT ] || boot_r2_url "$v" || { echo "S3_ENDPOINT is not a Cloudflare R2 address (https://<account>.r2.cloudflarestorage.com)"; return 1; }
+    [ -z "$v" ] || seen="$seen$k "
+    printf '%s=%s\n' "$k" "$v" >> "$out"
+  done < "$src"
+  for k in S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
+    case "$seen" in *" $k "*) ;; *) echo "$k is missing"; return 1 ;; esac
+  done
+  # R2 has no roles and one region. Both are written out, so an older AWS value cannot stay.
+  grep '^S3_REGION=.' "$out" >/dev/null || echo 'S3_REGION=auto' >> "$out"
+  grep '^AWS_ROLE_ARN=' "$out" >/dev/null || echo 'AWS_ROLE_ARN=' >> "$out"
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -341,6 +380,7 @@ main() {
     BOOT_SYS_PLUGINS="${ES_BOOT_SYS_PLUGINS:-$HOME/es-boot-no-plugins}"
   fi
 
+  local STORAGE="" STORAGE_GIVEN=0
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0
   local PREP_DID="" SUDO_KEEP="" NEED_TOOLS=0 NEED_OBS=0 NEED_POWER=0
   # Set the moment the cloud accepts a code (the room's key is bound then): every stop after it says so.
@@ -350,6 +390,8 @@ main() {
       --code)
         if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then CODE="$2"; shift; else CODE_ASK=1; fi ;;
       --code=*) CODE="${1#--code=}"; [ -n "$CODE" ] || CODE_ASK=1 ;;
+      --storage) STORAGE_GIVEN=1; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then STORAGE="$2"; shift; fi ;;
+      --storage=*) STORAGE_GIVEN=1; STORAGE="${1#--storage=}" ;;
       --dry-run) DRY=1 ;;
       --check) CHECK=1 ;;
       --no-relay) NO_RELAY=1 ;;
@@ -420,6 +462,10 @@ main() {
   local REL="$BOOT_REPO_URL/releases/download/v$ES_BOOT_VERSION/"
 
   # ---------- 1. preflight ----------
+  if [ "$STORAGE_GIVEN" = 1 ]; then
+    [ -n "$STORAGE" ] || stop "--storage needs the file Anna sent (like --storage ~/Downloads/es-r2.env)"
+    [ "$ROLLBACK" = 0 ] || stop "--storage and --rollback do not go together"
+  fi
   [ "$(uname -s)" = Darwin ] || stop "this is for macOS only"
   [ "$SKIP_ARCH" = 1 ] || [ "$(uname -m)" = arm64 ] || stop "this Mini is not Apple silicon (arm64)"
   [ "$(id -u)" -ne 0 ] || stop "do not run with sudo. Run it as the Mini's own user in Terminal."
@@ -443,6 +489,13 @@ main() {
     stop "this Mini has no ES agent yet. A brand-new Mini needs a setup code for its room: ask Anna, then run the line with --code at the end."
   fi
   ok "preflight: macOS, $( [ "$SKIP_ARCH" = 1 ] && echo test || uname -m ), user $(id -un), terminal ok, mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')"
+
+  # The storage file is checked first, so a wrong file never uses up a setup code.
+  if [ "$STORAGE_GIVEN" = 1 ]; then
+    local why
+    why="$(boot_storage_file "$STORAGE" "$WORK/storage.env")" || stop "the storage file cannot be used: $why. Ask Anna for the file again."
+    ok "storage file read (values not shown)"
+  fi
 
   # A mistyped code is caught before the prep spends twenty minutes. It is not sent yet.
   if [ "$MODE" = new ] && [ "$DRY" = 0 ] && [ -n "$CODE" ]; then
@@ -492,7 +545,7 @@ main() {
     info "trading the setup code for this room's settings (over HTTPS)"
     local code_http="000"
     # The code goes in the request body through stdin: never in the URL or on a command line.
-    code_http="$(printf '{"code":"%s"}' "$CODE" | curl -sS --max-time 30 -X POST \
+    code_http="$(printf '{"code":"%s","accepts":["S3_ENDPOINT"]}' "$CODE" | curl -sS --max-time 30 -X POST \
       -H 'Content-Type: application/json' --data-binary @- \
       -o "$WORK/enroll.json" -w '%{http_code}' "$BOOT_API/api/mini-enroll" 2>/dev/null)" || code_http="000"
     CODE=""
@@ -526,16 +579,21 @@ main() {
     [ "$(sed -n 's/^BUILDING_ID=//p' "$CFG")" = "$BUILDING" ] || stop "the cloud's answer names two different buildings (tell Anna)"
     CODE_USED="used for building $BUILDING"
     ok "setup code accepted: building $BUILDING, $n settings (names: $(cut -d= -f1 "$CFG" | tr '\n' ' '))"
-    # Uploads: the setup code brings the AWS bucket and region but no S3_ENDPOINT, and the agent
-    # uploads nothing without one (The Florence, 0 recordings until 2026-12-17). Set it here.
-    if grep '^S3_BUCKET=.' "$CFG" >/dev/null && ! grep '^S3_ENDPOINT=' "$CFG" >/dev/null; then
-      local region
-      region="$(sed -n 's/^S3_REGION=//p' "$CFG" | head -1)"; [ -n "$region" ] || region=us-east-1
-      [[ "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || stop "the cloud's upload region is not an AWS region (tell Anna)"
-      printf 'S3_ENDPOINT=https://s3.%s.amazonaws.com\n' "$region" >> "$CFG"
-      ok "uploads: AWS S3 in $region (address set for you, nothing to type)"
-    elif ! grep '^S3_BUCKET=.' "$CFG" >/dev/null; then
-      warn "uploads: missing (the setup code brought no upload bucket). Recordings stay on this Mini until Anna fixes it; tell her."
+    # Uploads: the storage address only ever comes from the cloud or from Anna's storage file.
+    # The starter never builds one (before 28 Dec 2026 it built an Amazon address).
+    if grep '^S3_ENDPOINT=' "$CFG" >/dev/null && ! boot_r2_url "$(sed -n 's/^S3_ENDPOINT=//p' "$CFG" | head -1)"; then
+      grep -v '^S3_ENDPOINT=' "$CFG" > "$CFG.new" || true
+      mv "$CFG.new" "$CFG"
+      warn "the storage address from the cloud is not a Cloudflare R2 address, so it was left out. Tell Anna."
+    fi
+    if [ "$STORAGE_GIVEN" = 0 ]; then
+      if ! grep '^S3_BUCKET=.' "$CFG" >/dev/null; then
+        warn "uploads: missing (the setup code brought no upload bucket). Recordings stay on this Mini until Anna sends the storage file."
+      elif ! grep '^S3_ENDPOINT=.' "$CFG" >/dev/null; then
+        warn "uploads: missing (the setup code brought no storage address). Recordings stay on this Mini until Anna sends the storage file."
+      else
+        ok "uploads: storage address received (nothing to type)"
+      fi
     fi
 
     # ---------- 5. room-local passwords (new Mini, hidden input) ----------
@@ -618,6 +676,17 @@ main() {
     info "dry run: no setup code used"
   fi
   exec 3<&-
+  # Anna's storage file replaces whatever storage the cloud answered, on a new or a set-up Mini.
+  if [ "$STORAGE_GIVEN" = 1 ]; then
+    local sk
+    for sk in $BOOT_STORAGE_KEYS; do
+      grep -v "^$sk=" "$CFG" > "$CFG.new" || true
+      mv "$CFG.new" "$CFG"
+    done
+    cat "$WORK/storage.env" >> "$CFG"
+    rm -f "$WORK/storage.env"
+    ok "uploads: storage settings taken from the file"
+  fi
 
   # ---------- 6. install.sh ----------
   local args=() rc=0 RESULT
@@ -737,15 +806,16 @@ main() {
   esac
   # Room check: what the installed agent will do for uploads, lights and mics, read back from
   # its plist (addresses and names only, never a password or key). Each line has a state.
+  local NEED_STORAGE=0
   local CHK_UP="not checked" CHK_LIGHTS="not checked" CHK_MICS="not checked" pv
   pval() { /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PL" 2>/dev/null || true; }
   if [ "$DRY" = 1 ]; then CHK_UP="not checked (dry run)"; CHK_LIGHTS="$CHK_UP"; CHK_MICS="$CHK_UP"
   elif [ "$ROLLBACK" = 1 ] || [ ! -f "$PL" ]; then :
   else
     pv="$(pval S3_ENDPOINT)"; [ -n "$pv" ] || pv="$(pval R2_ENDPOINT)"
-    if [ -z "$(pval S3_BUCKET)$(pval R2_BUCKET)" ]; then CHK_UP="missing: no upload bucket, recordings stay on this Mini (tell Anna)"
+    if [ -z "$(pval S3_BUCKET)$(pval R2_BUCKET)" ]; then CHK_UP="missing: no upload bucket, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1
     elif [ -n "$pv" ]; then CHK_UP="on (${pv#https://})"
-    else CHK_UP="on (s3.$( r="$(pval S3_REGION)"; echo "${r:-us-east-1}" ).amazonaws.com, from the region)"; fi
+    else CHK_UP="missing: no storage address, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1; fi
     pv="$(pval POWER_STRIP_URL)"
     if [ -z "$pv" ]; then CHK_LIGHTS="missing: no power strip address, the app cannot switch the lights"
     elif pv="$(boot_strip_url "$pv")"; then
@@ -776,6 +846,13 @@ time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ==================================
 EOF
   printf '%s\n' "$SUMMARY"
+  if [ "$NEED_STORAGE" = 1 ]; then
+    cat <<'EOF'
+NEXT for uploads: Anna sends a storage file (es-r2.env). Save it to Downloads, then run this line.
+No new setup code is needed. Delete the file afterwards.
+  curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --storage ~/Downloads/es-r2.env
+EOF
+  fi
   [ "$EXIT" = 1 ] || printf 'Send Anna everything from the ===== ES MINI INSTALL REPORT ===== line to the end.\n'
   exit "$EXIT"
 }
