@@ -435,8 +435,8 @@ boot_remote_access() {
     sign_in_needed) CHK_RA="sign-in needed (run the line again to see the link)" ;;
     not_set_up) CHK_RA="missing (not set up)" ;;
     wrong_account) CHK_RA="missing (the account that signed in was not the expected one, so it was signed out)" ;;
-    connected_unchanged) CHK_RA="connected (not changed: what you typed is not the account or tailnet this Mini uses)" ;;
-    unchanged) CHK_RA="not connected (nothing was changed: what you typed is not the account or tailnet this Mini uses; run the line again without --remote-login)" ;;
+    connected_unchanged) CHK_RA="connected (not changed: this Mini was not set up with that account and tailnet name)" ;;
+    unchanged) CHK_RA="not connected (nothing was changed: this Mini was not set up with that account and tailnet name; run the line again without --remote-login)" ;;
     needs_approval) CHK_RA="missing (waiting for approval in the Tailscale console)" ;;
     busy) CHK_RA="missing (the Mini was busy or the agent did not answer)" ;;
     unsupported_arch|macos_too_old) CHK_RA="missing (needs an Apple silicon Mac with macOS 15 or later)" ;;

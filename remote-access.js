@@ -628,6 +628,8 @@ async function installerStep({ remoteAccess, login, tailnet, show, hide, skip, w
   // would sign the working connection out, so nothing is changed.
   const differs = !!config && !config.blocked
     && ((!!asked && asked !== config.expect_login) || (!!askedTailnet && askedTailnet !== config.expect_tailnet));
+  // The status read itself signs a wrong account out, so then something was changed.
+  if (differs && now.state === 'wrong_account') return 'wrong_account';
   if (differs && now.state !== 'sign_in_needed') return now.state === 'connected' ? 'connected_unchanged' : 'unchanged';
   const expectLogin = asked || (config && config.expect_login);
   if (!expectLogin) return now.state;

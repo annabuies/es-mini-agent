@@ -550,6 +550,31 @@ test('(d) fail-before: v1 keeps no backup and has no --rollback; v2 --rollback r
   } finally { await sb.close(); }
 });
 
+// Audit r2 N1: the plist is the same in both releases, only the script changed.
+test('(d) v2 --rollback puts the earlier OBS launcher back when only its script changed', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const support = path.join(sb.home, 'Library', 'Application Support', 'es-mini-agent');
+    const script = path.join(support, 'obs-launcher.sh');
+    const la = path.join(sb.home, 'Library', 'LaunchAgents', 'com.es.obs-launcher.plist');
+    const old = '#!/bin/bash\n# the launcher of the release before\nexit 0\n';
+    fs.mkdirSync(support, { recursive: true });
+    fs.writeFileSync(script, old, { mode: 0o755 });
+    fs.writeFileSync(la, fs.readFileSync(path.join(projectDir, 'com.es.obs-launcher.plist'), 'utf8').replaceAll('__LAUNCHER_DIR__', support));
+    const plist = fs.readFileSync(la, 'utf8');
+    const r1 = await sb.run(V2, ['--local', '--yes', '--obs-launcher']);
+    assert.equal(r1.code, 0, r1.out);
+    assert.equal(fs.readFileSync(la, 'utf8'), plist, 'this release leaves the plist as it was');
+    assert.notEqual(fs.readFileSync(script, 'utf8'), old);
+    const r2 = await sb.run(V2, ['--rollback', '--yes'], {});
+    assert.equal(r2.code, 0, r2.out);
+    assert.match(r2.out, /the earlier OBS launcher is back/);
+    assert.equal(fs.readFileSync(script, 'utf8'), old);
+    assert.ok(fs.statSync(script).mode & 0o100, 'still runs');
+    assert.deepEqual(fs.readdirSync(support).filter((n) => n.includes('.es-new.')), []);
+  } finally { await sb.close(); }
+});
+
 test('(d) v2 --rollback refuses while recording', SKIP, async () => {
   const sb = await sandbox();
   try {

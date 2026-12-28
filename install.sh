@@ -402,10 +402,16 @@ do_rollback() {   # $1 backup dir, $2 = "auto" when called after a failed instal
   [ -r "$ed/agent.error.log" ] && eoff="$(size_of "$ed/agent.error.log")"
   reload_agent
   cp -p "$bk/com.es.mini-agent.plist" "$PL"; chmod 600 "$PL"
+  # The script is compared on its own: a release can change it and leave its plist as it was.
+  # A new file and a rename, so a launcher that is running keeps the one it started with.
+  if [ -f "$bk/obs-launcher.sh" ] && ! cmp -s "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh"; then
+    if cp -p "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh.es-new.$$" && mv -f "$APP_SUPPORT/obs-launcher.sh.es-new.$$" "$APP_SUPPORT/obs-launcher.sh"; then
+      ok "rollback: the earlier OBS launcher is back"
+    else warn "rollback: could not put the earlier OBS launcher back; copy it by hand from $bk/obs-launcher.sh"; fi
+  fi
   if [ -f "$bk/com.es.obs-launcher.plist" ] && ! cmp -s "$bk/com.es.obs-launcher.plist" "$OBS_PL"; then
     launchctl unload "$OBS_PL" >/dev/null 2>&1 || true
     cp -p "$bk/com.es.obs-launcher.plist" "$OBS_PL"
-    [ -f "$bk/obs-launcher.sh" ] && cp -p "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh"
     launchctl load "$OBS_PL" || warn "could not reload com.es.obs-launcher"
   fi
   launchctl load "$PL" || { err "rollback: launchctl load failed"; return 1; }

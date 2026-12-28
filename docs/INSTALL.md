@@ -197,7 +197,7 @@ Required: `BUILDING_ID`, `RECORD_CONTROL_KEY`. Defaults added when absent: `PORT
 
 Same version already running from the same folder, no `--set`, no `--obs-launcher`: it reads back and prints `ALREADY INSTALLED`, with no backup and no restart. `--dry-run` runs preflight, busy guard, verify and plan in a temp folder and writes nothing.
 
-`--rollback [dir]`: busy guard (an agent that is down is allowed), restore that backup's plist byte for byte (and the OBS launcher plist/script if they differ), reload, read back the version recorded in `MANIFEST.txt`. The old folder was never touched, so this is enough.
+`--rollback [dir]`: busy guard (an agent that is down is allowed), restore that backup's plist byte for byte (and the OBS launcher's plist and script, each if it differs), reload, read back the version recorded in `MANIFEST.txt`. The old folder was never touched, so this is enough. What stays: the boot cleanup job (`com.es.obs-preboot`), the locked reopen lists, session restore off, and the OBS settings (`--restore-obs`).
 
 `--local` (Anna's bench only): packages this checkout's committed HEAD with `scripts/build-mini-package.sh` and installs that, pinned to its own hash. It never touches the network and never reads `main`.
 
@@ -240,4 +240,4 @@ Proposed, not agreed yet: the "never queue" in the `update` row above is about u
 13. **The report's read-back** knows the Audient EVO only, never checks the people limit and never proves sound.
 14. **Ctrl-C while the starter waits for the remote access sign-in** ends it with no report; on a new Mini it may not say that the setup code is used up. Press Return instead.
 15. **A plain update on a Mini that needs a sign-in** (or was blocked for a wrong account) shows the link again and waits up to 5 minutes. Press Return to go on.
-16. **Another account or tailnet on a signed-in Mini** changes nothing from the starter. Remove remote access first ([REMOTE-ACCESS.md](REMOTE-ACCESS.md)).
+16. **Another account or tailnet on a signed-in Mini** changes nothing from the starter. That includes naming its own tailnet for the first time: give `--remote-tailnet` at the first set-up. Remove remote access first ([REMOTE-ACCESS.md](REMOTE-ACCESS.md)).

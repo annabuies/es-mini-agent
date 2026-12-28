@@ -262,7 +262,7 @@ test('a typo in --remote-login or --remote-tailnet does not sign out a connected
   for (const args of [['--remote-login', 'ownr@example.com'], ['--remote-login', LOGIN, '--remote-tailnet', 'teem.example']]) {
     const r = m.run(args);
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /^remote access: connected \(not changed: what you typed is not the account or tailnet this Mini uses\)$/m, r.out);
+    assert.match(r.out, /^remote access: connected \(not changed: this Mini was not set up with that account and tailnet name\)$/m, r.out);
     assert.doesNotMatch(r.out, /NEXT for remote access/);
     assert.equal(m.world().login, LOGIN);
     assert.equal(m.world().shields, false);
@@ -275,7 +275,7 @@ test('a typo in --remote-login or --remote-tailnet does not sign out a connected
 test('a different account is taken only when nobody can be signed in', async () => {
   const stored = { expect_login: LOGIN };
   for (const [state, want, setups] of [['connected', 'connected_unchanged', 0], ['unverified', 'unchanged', 0],
-    ['down', 'unchanged', 0], ['needs_approval', 'unchanged', 0], ['sign_in_needed', 'sign_in_needed', 1]]) {
+    ['down', 'unchanged', 0], ['needs_approval', 'unchanged', 0], ['wrong_account', 'wrong_account', 0], ['sign_in_needed', 'sign_in_needed', 1]]) {
     let ran = 0;
     const remoteAccess = {
       stored: () => stored,

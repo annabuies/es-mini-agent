@@ -18,7 +18,7 @@ A new Mini is asked for the account to sign in with. On a Mini that is already s
 curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --remote-login OWNER@example.com --remote-tailnet TAILNET
 ```
 
-(`--remote-tailnet` may be left out. The line installs remote access only once the install pin points at a release that has this step.)
+(`--remote-tailnet` may be left out, but it can't be added later without removing remote access first. The line installs remote access only once the install pin points at a release that has this step.)
 
 The sign-in link is shown on the Mini's own screen and nowhere else: not in the report, not in a log. Sign in there within 5 minutes, or press Return and run the line again later. The report states it:
 
