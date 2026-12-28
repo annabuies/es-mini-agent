@@ -149,6 +149,7 @@ esac
 exit 0
 `,
   pgrep: `#!/bin/sh
+if [ "$1" = -x ]; then [ -f "$FAKE_STATE/obs-open" ] && echo 4242 && exit 0; exit 1; fi
 [ -f "$FAKE_STATE/loaded" ] && cat "$FAKE_STATE/pid" && exit 0
 exit 1
 `,
@@ -782,3 +783,97 @@ test('v2 same-version --set on a hand-installed runtime (no update-state.json) s
 });
 
 test.after(() => { if (PKG) fs.rmSync(PKG.dir, { recursive: true, force: true }); });
+
+// ---------------------------------------------------------------- restore OBS (A4)
+
+const STREAM_KEY = 'stream-key-fixture-5150';
+const WS_PASSWORD = 'obs-ws-fixture-2112';
+
+// An installed Mini whose OBS settings are as wanted, saved by an ordinary install run.
+async function savedRoom() {
+  const sb = await sandbox();
+  const obs = (rel) => path.join(sb.obsSettings, ...rel.split('/'));
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(obs(rel)), { recursive: true }); fs.writeFileSync(obs(rel), text); };
+  put('global.ini', 'profile=Studio\n');
+  put('basic/profiles/Studio/service.json', `{"key":"${STREAM_KEY}"}`);
+  put('plugin_config/obs-websocket/config.json', `{"server_password":"${WS_PASSWORD}"}`);
+  put('basic/scenes/My Room.json', '{"scenes":["good"]}');
+  put('plugins/distroav.plugin/binary', 'plugin v1');
+  const r = await sb.run(V2, ['--yes'], sb.v2env());
+  assert.equal(r.code, 0, r.out);
+  const bk = path.join(sb.backups, fs.readdirSync(sb.backups)[0]);
+  const read = (rel) => fs.readFileSync(obs(rel), 'utf8');
+  const restore = (args = [], env = {}) => sb.run(V2, ['--restore-obs', ...args, '--yes'], env);
+  return { sb, bk, put, read, restore, obs };
+}
+const saves = (sb) => fs.readdirSync(sb.backups).filter((n) => n.startsWith('obs-')).map((n) => path.join(sb.backups, n));
+function quiet(out) {
+  assert.ok(!out.includes(STREAM_KEY), 'output leaks the stream key');
+  assert.ok(!out.includes(WS_PASSWORD), 'output leaks the OBS password');
+  noSecrets(out);
+}
+
+test('--restore-obs puts the saved settings back, saves the current ones first, deletes nothing, leaves plugins', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, put, read, restore, obs } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+    put('basic/profiles/Studio/service.json', '{"key":""}');
+    put('plugins/distroav.plugin/binary', 'plugin v2');
+    put('basic/scenes/Added later.json', '{}');
+    fs.rmSync(obs('global.ini'));
+
+    const list = await sb.run(V2, ['--list-obs-backups'], {});
+    assert.equal(list.code, 0, list.out);
+    assert.ok(list.out.includes(bk), list.out);
+    assert.match(list.out, /room bench-1 · settings check: ok$/m);
+    quiet(list.out);
+
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: RESTORED$/m);
+    assert.equal(read('basic/scenes/My Room.json'), '{"scenes":["good"]}');
+    assert.equal(read('basic/profiles/Studio/service.json'), `{"key":"${STREAM_KEY}"}`);
+    assert.equal(read('global.ini'), 'profile=Studio\n');
+    assert.equal(read('plugins/distroav.plugin/binary'), 'plugin v2', 'a plugin is a program, not a setting');
+    assert.equal(read('basic/scenes/Added later.json'), '{}', 'nothing is deleted');
+    quiet(r.out);
+    assert.doesNotMatch(r.calls, /launchctl (un)?load/, 'the agent and the launcher are not touched');
+
+    // The settings from just before are kept, and the same command puts them back.
+    const [save] = saves(sb);
+    assert.equal(fs.statSync(save).mode & 0o777, 0o700);
+    assert.equal(fs.readFileSync(path.join(save, 'obs-studio', 'basic', 'scenes', 'My Room.json'), 'utf8'), '{"scenes":["changed by hand"]}');
+    assert.ok(r.out.includes(save), r.out);
+    await new Promise((done) => setTimeout(done, 1100)); // the next save is named by the second
+    const back = await restore([save]);
+    assert.equal(back.code, 0, back.out);
+    assert.equal(read('basic/scenes/My Room.json'), '{"scenes":["changed by hand"]}');
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs changes nothing while recording, paused, uploading, OBS open, or with a damaged backup', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, put, restore } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+    const before = treeHash(sb.obsSettings);
+    const refused = async (why) => {
+      const r = await restore();
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, why);
+      assert.equal(treeHash(sb.obsSettings), before, `${why}: settings untouched`);
+      assert.deepEqual(saves(sb), []);
+      quiet(r.out);
+    };
+    sb.state.recording = true; await refused(/RECORDING/); sb.state.recording = false;
+    sb.state.paused = true; await refused(/PAUSED/); sb.state.paused = false;
+    sb.state.uploads = { queued: 2, active: null, proxies_pending: 0 }; await refused(/upload/); sb.state.uploads = { queued: 0, active: null, proxies_pending: 0 };
+    const open = path.join(sb.stateDir, 'obs-open');
+    fs.writeFileSync(open, ''); await refused(/OBS is open/); fs.rmSync(open);
+    fs.writeFileSync(path.join(bk, 'obs-studio', 'global.ini'), 'tampered\n');
+    await refused(/no verified OBS settings/);
+    const list = await sb.run(V2, ['--list-obs-backups'], {});
+    assert.match(list.out, /settings check: damaged$/m, list.out);
+  } finally { await sb.close(); }
+});
