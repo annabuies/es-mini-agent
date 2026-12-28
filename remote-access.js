@@ -624,6 +624,11 @@ async function installerStep({ remoteAccess, login, tailnet, show, hide, skip, w
     && (!asked || asked === config.expect_login) && (!askedTailnet || askedTailnet === config.expect_tailnet);
   // Connected as asked: nothing is touched, so whoever is connected stays connected.
   if (unchanged && now.state === 'connected') return 'connected';
+  // Another account or tailnet than the stored one, while somebody may be signed in: a typo
+  // would sign the working connection out, so nothing is changed.
+  const differs = !!config && !config.blocked
+    && ((!!asked && asked !== config.expect_login) || (!!askedTailnet && askedTailnet !== config.expect_tailnet));
+  if (differs && now.state !== 'sign_in_needed') return now.state === 'connected' ? 'connected_unchanged' : 'unchanged';
   const expectLogin = asked || (config && config.expect_login);
   if (!expectLogin) return now.state;
   // A stored tailnet stays unless another one is given: a run without it must not widen

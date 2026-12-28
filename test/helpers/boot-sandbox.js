@@ -31,6 +31,14 @@ const SECRETS = {
 const TYPED = { obs: 'TEST-KEY-obs-pass $1', ptzUser: 'admin', ptzPass: 'TEST-KEY-ptz-pass', stripPass: 'TEST-KEY-strip-pass' };
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
+// A secret on a command line is what these snapshots look for, so they list this test run's
+// own processes and no others: other programs' arguments can hold real keys.
+const OWN_PS = `#!/bin/bash
+[ -n "\$ES_TEST_ROOT_PID" ] || exit 0
+ids="$(/bin/ps -axo pid=,ppid= | awk -v root="$ES_TEST_ROOT_PID" '{ p[$1] = $2 } END { for (i in p) { x = i; for (n = 0; n < 64 && x > 1; n++) { if (x == root) { printf "%s%s", sep, i; sep = ","; break } x = p[x] } } }')"
+[ -z "$ids" ] || /bin/ps -o args= -p "$ids"
+`;
+
 // Stub install.sh. Records argv, ES_MINI_* (names + non-secret values), the settings file
 // (mode + content) and a ps snapshot, then behaves as $FAKE_STATE/install-mode says.
 const FAKE_INSTALL = `#!/bin/bash
@@ -38,7 +46,7 @@ S="$FAKE_STATE"
 printf '%s\\n' "$@" > "$S/install-argv"
 { echo "V=$ES_MINI_VERSION"; echo "C=$ES_MINI_COMMIT"; echo "T=$ES_MINI_TAR_SHA256"; echo "CFG=\${ES_MINI_CONFIG:-}"; } > "$S/install-env"
 if [ -n "\${ES_MINI_CONFIG:-}" ]; then stat -f %Lp "$ES_MINI_CONFIG" > "$S/cfg-mode"; cp "$ES_MINI_CONFIG" "$S/cfg-content"; fi
-ps -axo args= > "$S/ps-install" 2>/dev/null || true
+own-ps > "$S/ps-install" 2>/dev/null || true
 # A child that reads stdin must not eat the rest of the piped starter script.
 cat > "$S/install-stdin" 2>/dev/null || true
 # A new Mini gets its plist from the installer: tests that need one leave it here.
@@ -70,7 +78,7 @@ const CURL = `#!/bin/bash
 S="$FAKE_STATE"
 printf '%s\\n' "$*" >> "$S/curl-argv"
 n=$(( $(cat "$S/curl-n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/curl-n"
-ps -axo args= > "$S/ps-curl-$n" 2>/dev/null || true
+own-ps > "$S/ps-curl-$n" 2>/dev/null || true
 out=""; w=""; data=0; url=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -219,6 +227,7 @@ function sandbox(t, opts = {}) {
   const tmp = path.join(root, 'tmp');
   for (const d of [home, state, bin, tmp]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(bin, 'curl'), CURL, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'own-ps'), OWN_PS, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'stty'), STTY, { mode: 0o755 });
   for (const [name, body] of [['sudo', SUDO], ['pmset', PMSET], ['sw_vers', SW_VERS], ['route', ROUTE],
     ['networksetup', NETWORKSETUP], ['nc', NC], ['defaults', DEFAULTS], ['fdesetup', FDESETUP],
@@ -309,7 +318,7 @@ ${runtime ? `<key>WorkingDirectory</key><string>${esc(runtime.dir)}</string>
         input: script, encoding: 'utf8', timeout: 60000,
         env: {
           PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: tmp,
-          ES_BOOT_TEST: '1', ES_BOOT_TTY: tty, FAKE_STATE: state, LANG: 'C.UTF-8',
+          ES_BOOT_TEST: '1', ES_BOOT_TTY: tty, FAKE_STATE: state, ES_TEST_ROOT_PID: String(process.pid), LANG: 'C.UTF-8',
           ES_BOOT_TOOL_DIR: tools, ES_BOOT_OBS_APP: obsApp, ES_BOOT_SYS_PLUGINS: sysPlugins, ES_BOOT_NDI_DIR: ndiDir,
           // Should a test reach remote-access.js: never the real launchctl, never a download.
           REMOTE_ACCESS_LAUNCHCTL: path.join(bin, 'launchctl'), REMOTE_ACCESS_REGISTRY_URL: 'http://127.0.0.1:1',

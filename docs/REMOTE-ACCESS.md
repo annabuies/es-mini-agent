@@ -29,7 +29,7 @@ The sign-in link is shown on the Mini's own screen and nowhere else: not in the 
 | `missing (…)` | not set up, or setup did not finish; the reason is in the brackets |
 | `not checked (…)` | dry run, rollback, or the install did not finish |
 
-`screen sharing:`, `automatic login:` and `FileVault:` are read, never changed. A run that cannot finish this step still finishes the install. It does not start while a take is recording or paused, or an upload is running (a Start in its first seconds is not seen). A Mini already connected as asked is left untouched, and a run without the flags keeps the stored account and tailnet.
+`screen sharing:`, `automatic login:` and `FileVault:` are read, never changed. A run that cannot finish this step still finishes the install. It does not start while a take is recording or paused, or an upload is running (a Start in its first seconds is not seen). A Mini already connected as asked is left untouched, and a run without the flags keeps the stored account and tailnet. A different account or tailnet typed on a Mini that may be signed in changes nothing, so a typo cannot sign a working connection out. To move a Mini to another account, remove remote access first (queue `remove`, below, or delete the machine in the Tailscale console), then run the line with the new account. That move has not been tried on a real Mini.
 
 ## Why this and not Tailscale's system service
 

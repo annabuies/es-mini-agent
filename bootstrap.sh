@@ -434,7 +434,9 @@ boot_remote_access() {
     connected) CHK_RA="connected" ;;
     sign_in_needed) CHK_RA="sign-in needed (run the line again to see the link)" ;;
     not_set_up) CHK_RA="missing (not set up)" ;;
-    wrong_account) CHK_RA="missing (another account signed in and was signed out)" ;;
+    wrong_account) CHK_RA="missing (the account that signed in was not the expected one, so it was signed out)" ;;
+    connected_unchanged) CHK_RA="connected (not changed: what you typed is not the account or tailnet this Mini uses)" ;;
+    unchanged) CHK_RA="not connected (nothing was changed: what you typed is not the account or tailnet this Mini uses; run the line again without --remote-login)" ;;
     needs_approval) CHK_RA="missing (waiting for approval in the Tailscale console)" ;;
     busy) CHK_RA="missing (the Mini was busy or the agent did not answer)" ;;
     unsupported_arch|macos_too_old) CHK_RA="missing (needs an Apple silicon Mac with macOS 15 or later)" ;;
@@ -657,7 +659,7 @@ main() {
   # older release than the one a Mini was given by hand (28 Dec 2026: 11.09 against 12.25).
   if [ "$MODE" = update ]; then
     local have pattern='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$'
-    have="$(boot_installed_version "$PL")"
+    have="$(boot_installed_version "$PL" || true)"   # an unopenable file must not end the script
     if ! [[ "$have" =~ $pattern && "$ES_BOOT_VERSION" =~ $pattern ]]; then
       warn "installed version: not checked (it could not be read), so an older release would not be stopped"
     elif boot_older "$ES_BOOT_VERSION" "$have"; then

@@ -735,3 +735,28 @@ test('a wrong storage file stops before the code is used', SKIP, (t) => {
     assert.ok(!r.out.includes('TEST-KEY-r2'));
   }
 });
+
+test('an agent file that cannot be opened reads not checked, never a silent stop', SKIP, (t) => {
+  const sb = sandbox(t);
+  const dir = path.join(sb.home, 'agent');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'server.js'), "const AGENT_VERSION = '2026.12.01-1';\n");
+  sb.existingMini('bench-1', {}, { dir, node: process.execPath });
+  // What macOS folder privacy does: the file lists as readable and cannot be opened.
+  fs.writeFileSync(path.join(sb.bin, 'sed'), '#!/bin/sh\nfor a in "$@"; do case "$a" in */server.js) echo "sed: Operation not permitted" >&2; exit 1 ;; esac; done\nexec /usr/bin/sed "$@"\n', { mode: 0o755 });
+  const r = sb.run(['--no-relay']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /installed version: not checked/);
+  assert.ok(sb.has('install-argv'), 'the update goes on');
+});
+
+test('the ps snapshots hold this test run\'s own processes and no others', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'already');
+  // Started and left behind at once, so it is not one of this run's processes. Ends by itself.
+  spawnSync('/bin/bash', ['-c', '(exec -a es-test-stranger sleep 15 </dev/null >/dev/null 2>&1 &)'], { stdio: 'ignore' });
+  assert.equal(sb.run(['--no-relay']).code, 0);
+  assert.match(sb.allPs(), /install\.sh/, 'the snapshot is not empty');
+  assert.doesNotMatch(sb.allPs(), /es-test-stranger/);
+});

@@ -13,6 +13,7 @@ const {
   projectDir, SKIP, CODE, SECRETS, sandbox, noSecrets,
 } = require('./helpers/boot-sandbox');
 const { VERSION, URL_SECRET, FAKE_TAILSCALE, FAKE_LAUNCHCTL } = require('./helpers/fake-tailscale');
+const { installerStep } = require('../remote-access');
 
 const LOGIN = 'owner@example.com';
 // For a sign-in that is expected to arrive: the step ends the moment it does, and a busy
@@ -155,7 +156,7 @@ test('another account is signed out and reads missing: the guard holds through t
   const m = await mini(t, { world: { loginAfter: 4, loginAs: 'stranger@elsewhere.test' } });
   const r = m.run(['--remote-login', LOGIN], ARRIVES);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^remote access: missing \(another account signed in and was signed out\)$/m);
+  assert.match(r.out, /^remote access: missing \(the account that signed in was not the expected one, so it was signed out\)$/m);
   assert.match(r.out, /bash -s -- --remote-login ACCOUNT$/m);
   assert.equal(m.world().login, null);
   assert.equal(m.world().loaded, false);
@@ -251,4 +252,40 @@ test('a new Mini is asked for the account; it goes to the step and never into th
   assert.equal(argv[argv.indexOf('--screen') + 1], `${sb.tty}.screen`);
   assert.match(r.out, /^remote access: connected$/m);
   assert.ok(!r.out.includes(SECRETS.RECORD_CONTROL_KEY));
+});
+
+test('a typo in --remote-login or --remote-tailnet does not sign out a connected Mini', SKIP, async (t) => {
+  const m = await mini(t, { world: { state: 'NeedsLogin' }, stored: { expect_login: LOGIN } });
+  m.setWorld({ login: LOGIN, state: 'Running', daemon: true, loaded: true, shields: false });
+  assert.match(m.run().out, /^remote access: connected$/m);
+  const calls = m.world().calls.length;
+  for (const args of [['--remote-login', 'ownr@example.com'], ['--remote-login', LOGIN, '--remote-tailnet', 'teem.example']]) {
+    const r = m.run(args);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^remote access: connected \(not changed: what you typed is not the account or tailnet this Mini uses\)$/m, r.out);
+    assert.doesNotMatch(r.out, /NEXT for remote access/);
+    assert.equal(m.world().login, LOGIN);
+    assert.equal(m.world().shields, false);
+    assert.equal(m.world().calls.length, calls, 'no up, set or logout');
+    assert.equal(m.config().expect_login, LOGIN);
+    assert.equal(m.config().expect_tailnet, undefined);
+  }
+});
+
+test('a different account is taken only when nobody can be signed in', async () => {
+  const stored = { expect_login: LOGIN };
+  for (const [state, want, setups] of [['connected', 'connected_unchanged', 0], ['unverified', 'unchanged', 0],
+    ['down', 'unchanged', 0], ['needs_approval', 'unchanged', 0], ['sign_in_needed', 'sign_in_needed', 1]]) {
+    let ran = 0;
+    const remoteAccess = {
+      stored: () => stored,
+      handle: async ({ action }) => {
+        if (action === 'setup') { ran += 1; return { ok: true, state: 'sign_in_needed' }; }
+        return { state };
+      },
+    };
+    const got = await installerStep({ remoteAccess, login: 'other@example.com', show: () => {}, hide: () => {} });
+    assert.equal(got, want, state);
+    assert.equal(ran, setups, state);
+  }
 });
