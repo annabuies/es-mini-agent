@@ -42,6 +42,7 @@ test('a fresh Mini: one password, installs what is missing, then stops at OBS\'s
   assert.match(r.out, /OBS NEEDS ITS OWN SETUP/);
   assert.match(r.out, /1\. Plugins\.[\s\S]*2\. WebSocket\.[\s\S]*3\. Cameras\.[\s\S]*Then run the line again\./);
   assert.match(r.out, /the agent is not installed yet and the setup code was not used/);
+  assert.match(r.out, /NEXT: do steps 1 to 3 above, then run the same line again\. When it asks for the setup code, message Anna on Slack\./);
   // the code was never sent, the installer never downloaded or run
   assert.ok(!sb.has('enroll-body'));
   assert.ok(!sb.has('install-argv'));

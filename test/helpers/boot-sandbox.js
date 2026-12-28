@@ -250,13 +250,15 @@ function sandbox(t, opts = {}) {
     calls() { return fs.existsSync(path.join(state, 'calls.log')) ? fs.readFileSync(path.join(state, 'calls.log'), 'utf8').trim().split('\n') : []; },
     plist: path.join(home, 'Library', 'LaunchAgents', 'com.es.mini-agent.plist'),
     inbox: path.join(home, 'es-preview-certs-inbox'),
-    existingMini(buildingId = 'bench-1') {
+    existingMini(buildingId = 'bench-1', extra = {}) {
+      const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const more = Object.entries(extra).map(([k, v]) => `<key>${k}</key><string>${esc(v)}</string>`).join('');
       fs.mkdirSync(path.dirname(this.plist), { recursive: true });
       fs.writeFileSync(this.plist, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>Label</key><string>com.es.mini-agent</string>
 <key>EnvironmentVariables</key><dict><key>BUILDING_ID</key><string>${buildingId}</string>
-<key>RECORD_CONTROL_KEY</key><string>${SECRETS.RECORD_CONTROL_KEY.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</string></dict></dict></plist>
+<key>RECORD_CONTROL_KEY</key><string>${esc(SECRETS.RECORD_CONTROL_KEY)}</string>${more}</dict></dict></plist>
 `);
     },
     cert(host = 'preview-fsu1.evrybdystudios.com') {

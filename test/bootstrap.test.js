@@ -89,8 +89,9 @@ test('a wrong install.sh hash stops before any code is used or anything is insta
 
 test('new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone', SKIP, (t) => {
   const sb = sandbox(t);
-  // code prompted (bare --code), then OBS password, PTZ user, PTZ password, strip: yes + 3
-  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\nyes\nhttp://192.168.1.40\nadmin\n${TYPED.stripPass}\n`;
+  // code prompted (bare --code), then OBS folder, OBS password, PTZ user, PTZ password,
+  // strip address typed as numbers only (The Florence, 2026-12-17) + user + password, mics
+  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\n192.168.1.40\nadmin\n${TYPED.stripPass}\n Mic 1 , Mic 2\n`;
   const r = sb.run(['--code'], answers);
   assert.equal(r.code, 0, r.out);
   // the code went to the endpoint in the body, normalised, never on a command line
@@ -108,7 +109,11 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   assert.ok(cfg.includes('BUILDING_ID=fsu-1\n'));
   assert.ok(cfg.includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
   assert.ok(cfg.includes(`PTZ_HTTP_USER=admin\nPTZ_HTTP_PASS=${TYPED.ptzPass}\n`));
-  assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`));
+  assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`), 'http:// added to a bare address');
+  // uploads: the code brings bucket + region, the starter adds the endpoint (no typing)
+  assert.ok(cfg.includes('S3_ENDPOINT=https://s3.us-east-1.amazonaws.com\n'));
+  assert.match(r.out, /uploads: AWS S3 in us-east-1 \(address set for you, nothing to type\)/);
+  assert.ok(cfg.includes('AUDIO_MICS=Mic 1,Mic 2\n'), 'mics trimmed, in order');
   // install.sh's stdin is not the piped script
   assert.equal(sb.read('install-stdin'), '');
   // the settings file is gone, the whole temp folder too
@@ -118,7 +123,7 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   // nothing secret on stdout/stderr or on any command line while curl and install.sh ran
   noSecrets(r.out, 'output');
   noSecrets(sb.allPs(), 'ps snapshot');
-  assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD PTZ_HTTP_USER PTZ_HTTP_PASS POWER_STRIP_URL POWER_STRIP_USER POWER_STRIP_PASS/);
+  assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD PTZ_HTTP_USER PTZ_HTTP_PASS POWER_STRIP_URL POWER_STRIP_USER POWER_STRIP_PASS AUDIO_MICS/);
   assert.match(r.out, /setup code: used for building fsu-1/);
   assert.match(r.out, /agent: SUCCESS/);
   assert.match(r.out, /preview relay: skipped \(no certificate yet\)/);
@@ -139,10 +144,101 @@ test('empty answers leave optional keys out; the power strip is skipped by defau
   assert.equal(r.code, 0, r.out);
   const keys = sb.read('cfg-content').trim().split('\n').map((l) => l.split('=')[0]);
   assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_RECORD_DIR', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
-    'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
+    'S3_ENDPOINT', 'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
+  assert.match(r.out, /power strip: skipped, so the app cannot switch the lights in this room/);
   assert.match(r.out, /room values typed \(names only\): none/);
   // PTZ password is only asked when a PTZ user was given: only the OBS read was hidden
   assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo']);
+});
+
+function writeObsWs(sb, obj) {
+  const dir = path.join(sb.home, 'Library', 'Application Support', 'obs-studio', 'plugin_config', 'obs-websocket');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(obj));
+}
+
+test('OBS has a WebSocket password: it is read from OBS, never asked, never shown', SKIP, (t) => {
+  const sb = sandbox(t);
+  writeObsWs(sb, { first_load: false, server_enabled: true, server_port: 4455, alerts_enabled: false,
+    auth_required: true, server_password: TYPED.obs });
+  // the code is typed (bare --code) so the ps check below proves no command line carries it;
+  // then OBS folder, PTZ user (none), strip (skip): no OBS password line
+  const r = sb.run(['--code'], `${CODE}\n\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
+  assert.doesNotMatch(r.out, /OBS WebSocket password \(OBS > Tools/);
+  assert.match(r.out, /OBS WebSocket password: read from OBS on this Mini \(not shown, nothing to type\)/);
+  assert.match(r.out, /room values typed \(names only\): none\nread from OBS \(names only\): OBS_WS_PASSWORD/);
+  assert.ok(!sb.has('stty.log') || sb.read('stty.log').trim() === '', 'nothing hidden was asked');
+  assert.ok(!r.out.includes(TYPED.obs), 'password not on screen');
+  noSecrets(r.out, 'output');
+  noSecrets(sb.allPs(), 'ps snapshot');
+});
+
+test('OBS authentication off, or no password: the starter asks as before', SKIP, (t) => {
+  for (const obj of [{ auth_required: false, server_password: TYPED.obs }, { auth_required: true, server_password: '' }]) {
+    const sb = sandbox(t);
+    writeObsWs(sb, obj);
+    const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\n`);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /OBS WebSocket password \(OBS > Tools/);
+    assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD\n/);
+    assert.doesNotMatch(r.out, /read from OBS/);
+  }
+});
+
+test('plain-word prompts: setup code says Slack, camera login says what it is, lights and mics asked plainly, no bench Form 4', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code'], `${CODE}\n\n${TYPED.obs}\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Setup code from Anna \(XXXX-XXXX\)\. Message her on Slack, then paste it here:/);
+  assert.match(r.out, /Camera web login: the user name you type to open a camera's settings page in a browser/);
+  assert.match(r.out, /Power strip for the room lights: its address \(like 192\.168\.1\.40\)\. No power strip in this room\? Press Return:/);
+  assert.match(r.out, /Mics in OBS, in track order, with commas \(like Mic 1,Mic 2\)/);
+  assert.doesNotMatch(r.out, /Type yes/);
+  assert.doesNotMatch(r.out, /Form 4/);
+});
+
+test('power strip typed with https or junk: asked again (3 tries), then skipped; nothing usable reaches install.sh', SKIP, (t) => {
+  const sb = sandbox(t);
+  // OBS folder, OBS password, PTZ user (none), strip: https, junk, https -> skipped, mics: Return
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\nhttps://192.168.1.40\nnot an address\nhttps://x\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(sb.read('cfg-content'), /POWER_STRIP_/);
+  assert.equal((r.out.match(/not an address the power strip answers on/g) || []).length, 3);
+  assert.match(r.out, /power strip: skipped/);
+});
+
+test('mics typed wrong: asked again; a good answer after that is kept', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\nMic 1;Mic 2\nMic 1,Mic 2\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /use 1 to 4 OBS mic names with commas only/);
+  assert.ok(sb.read('cfg-content').includes('AUDIO_MICS=Mic 1,Mic 2\n'));
+});
+
+test('report room check (update): uploads from the region, bare strip address read as http, mics listed', SKIP, (t) => {
+  const sb = sandbox(t);
+  // The Florence on 2026-12-17: bucket + region but no endpoint, strip typed as a bare IP
+  sb.existingMini('florence-1', { S3_BUCKET: 'es-recordings', S3_REGION: 'us-east-1', POWER_STRIP_URL: '192.168.1.250',
+    POWER_STRIP_USER: 'admin', AUDIO_MICS: 'Mic 1,Mic 2' });
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^uploads: on \(s3\.us-east-1\.amazonaws\.com, from the region\)$/m);
+  assert.match(r.out, /^lights: power strip http:\/\/192\.168\.1\.250$/m);
+  assert.match(r.out, /^mics: Mic 1,Mic 2$/m);
+});
+
+test('report room check (update): nothing set says missing, never blank', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-9', { POWER_STRIP_URL: 'https://192.168.1.250' });
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^uploads: missing: no upload bucket, recordings stay on this Mini \(tell Anna\)$/m);
+  assert.match(r.out, /^lights: not usable: the power strip address is not an http address \(tell Anna\)$/m);
+  assert.match(r.out, /^mics: Mic 1 to Mic 4 \(the default four\)$/m);
 });
 
 test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {

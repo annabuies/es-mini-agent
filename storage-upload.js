@@ -621,8 +621,19 @@ async function runMultipartUploadTest(opts) {
   });
 }
 
+// A Mini set up with a setup code gets S3_BUCKET and S3_REGION but, before 2026-12-17,
+// no S3_ENDPOINT, so it never uploaded (The Florence: 0 recordings). With an AWS bucket
+// and no endpoint, the address is the region's own S3 address. R2 settings never get one.
+function defaultAwsEndpoint(env) {
+  if (!env || !env.S3_BUCKET || env.R2_ENDPOINT || env.R2_BUCKET) return '';
+  const region = String(env.S3_REGION || 'us-east-1').trim();
+  if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(region)) return '';
+  return `https://s3.${region}.amazonaws.com`;
+}
+
 module.exports = {
   contentTypeForKey,
+  defaultAwsEndpoint,
   signS3Request,
   runMultipartUpload,
   runMultipartUploadTest,

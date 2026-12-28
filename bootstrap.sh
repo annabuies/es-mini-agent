@@ -262,6 +262,55 @@ Then run the line again.
 EOF
 }
 
+# OBS keeps its WebSocket settings in this file (obs-websocket 5.1+, Config.cpp: config.json in
+# the plugin's config folder). When authentication is on and a password is set, the starter
+# uses it, so nobody types or reads out a long password. Prints nothing otherwise.
+boot_obs_ws_password() {
+  local f="$HOME/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json" auth pw
+  [ -f "$f" ] || return 0
+  auth="$(plutil -extract auth_required raw -o - "$f" 2>/dev/null)" || return 0
+  case "$auth" in true|1) ;; *) return 0 ;; esac
+  pw="$(plutil -extract server_password raw -o - "$f" 2>/dev/null)" || return 0
+  case "$pw" in *$'\n'*|*$'\r'*) return 0 ;; esac
+  printf '%s' "$pw"
+}
+
+# Power strip address as people type it: "192.168.1.250", "http://192.168.1.250/" or with a
+# port. Prints http://host[:port], or fails. https:// and other schemes fail: the strip speaks
+# plain http, and the agent (power.js) drops anything else (The Florence, 2026-12-17).
+boot_strip_url() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"
+  case "$s" in
+    [Hh][Tt][Tt][Pp]://*) s="${s#*://}" ;;
+    *://*) return 1 ;;
+  esac
+  s="${s%%/*}"
+  # A dotted address only (192.168.1.40, strip.local), so a stray word is never taken as one.
+  [[ "$s" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(:[0-9]{1,5})?$ ]] || return 1
+  printf 'http://%s' "$s"
+}
+
+# AUDIO_MICS as the agent reads it (audio-check.js parseMicList): 1-4 names, commas only,
+# each 1-64 characters, no ; | quotes or control characters; empty parts and repeats dropped.
+# Prints the trimmed list, or fails.
+boot_mic_list() {
+  local raw="$1" out="" name n=0 parts=()
+  case "$raw" in *\;*|*\|*|*\"*|*\'*) return 1 ;; esac
+  [[ "$raw" =~ [[:cntrl:]] ]] && return 1
+  IFS=, read -r -a parts <<< "$raw"
+  for name in ${parts[@]+"${parts[@]}"}; do
+    name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+    [ -n "$name" ] || continue
+    [ "${#name}" -le 64 ] || return 1
+    case ",$out," in *",$name,"*) continue ;; esac
+    n=$((n + 1)); [ "$n" -le 4 ] || return 1
+    out="${out:+$out,}$name"
+  done
+  [ "$n" -ge 1 ] || return 1
+  printf '%s' "$out"
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -411,6 +460,7 @@ main() {
       if [ "$NEED_OBS" = 1 ]; then
         boot_obs_steps
         printf '%sSTOPPED HERE%s: the agent is not installed yet and the setup code was not used.\n' "$YLW$BOLD" "$RST"
+        printf '%sNEXT%s: do steps 1 to 3 above, then run the same line again. When it asks for the setup code, message Anna on Slack.\n' "$BOLD" "$RST"
         exit 4
       fi
     fi
@@ -427,12 +477,12 @@ main() {
   ok "install.sh SHA-256 matches the release"
 
   # ---------- 4. setup code (new Mini) ----------
-  local CFG="$WORK/settings.env" BUILDING="" ASKED=""
+  local CFG="$WORK/settings.env" BUILDING="" ASKED="" OBS_PW_READ=0
   : > "$CFG"; chmod 600 "$CFG"
   exec 3< "$TTY_IN"
   if [ "$MODE" = new ] && [ "$DRY" = 0 ]; then
     if [ -z "$CODE" ]; then
-      printf '%sSetup code from Anna (XXXX-XXXX): %s' "$BOLD" "$RST" >&2
+      printf '%sSetup code from Anna (XXXX-XXXX). Message her on Slack, then paste it here: %s' "$BOLD" "$RST" >&2
       IFS= read -r CODE <&3 || true
       printf '\n' >&2
       CODE="$(boot_code_norm "$CODE")"
@@ -476,6 +526,17 @@ main() {
     [ "$(sed -n 's/^BUILDING_ID=//p' "$CFG")" = "$BUILDING" ] || stop "the cloud's answer names two different buildings (tell Anna)"
     CODE_USED="used for building $BUILDING"
     ok "setup code accepted: building $BUILDING, $n settings (names: $(cut -d= -f1 "$CFG" | tr '\n' ' '))"
+    # Uploads: the setup code brings the AWS bucket and region but no S3_ENDPOINT, and the agent
+    # uploads nothing without one (The Florence, 0 recordings until 2026-12-17). Set it here.
+    if grep '^S3_BUCKET=.' "$CFG" >/dev/null && ! grep '^S3_ENDPOINT=' "$CFG" >/dev/null; then
+      local region
+      region="$(sed -n 's/^S3_REGION=//p' "$CFG" | head -1)"; [ -n "$region" ] || region=us-east-1
+      [[ "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || stop "the cloud's upload region is not an AWS region (tell Anna)"
+      printf 'S3_ENDPOINT=https://s3.%s.amazonaws.com\n' "$region" >> "$CFG"
+      ok "uploads: AWS S3 in $region (address set for you, nothing to type)"
+    elif ! grep '^S3_BUCKET=.' "$CFG" >/dev/null; then
+      warn "uploads: missing (the setup code brought no upload bucket). Recordings stay on this Mini until Anna fixes it; tell her."
+    fi
 
     # ---------- 5. room-local passwords (new Mini, hidden input) ----------
     ask_line() {   # ask_line <KEY> <prompt> <hidden 0|1> [default]; empty answer = default, or key left out
@@ -497,16 +558,58 @@ main() {
     printf '\n%sRoom settings.%s They stay on this Mini. Typing is hidden for passwords. Press Return to skip one.\n' "$BOLD" "$RST" >&2
     # Where OBS Source Record writes its per-camera folders (SETUP-MAC-MINI.md); not secret.
     ask_line OBS_RECORD_DIR "Folder OBS records into (Return = $HOME/es-mini-recordings):" 0 "$HOME/es-mini-recordings"
-    ask_line OBS_WS_PASSWORD "OBS WebSocket password (OBS > Tools > WebSocket Server Settings):" 1
-    ask_line PTZ_HTTP_USER "Camera web login user name (often admin):" 0
+    local obs_pw=""
+    obs_pw="$(boot_obs_ws_password)"
+    if [ -n "$obs_pw" ]; then
+      printf 'OBS_WS_PASSWORD=%s\n' "$obs_pw" >> "$CFG"
+      OBS_PW_READ=1
+      ok "OBS WebSocket password: read from OBS on this Mini (not shown, nothing to type)"
+    else
+      ask_line OBS_WS_PASSWORD "OBS WebSocket password (OBS > Tools > WebSocket Server Settings):" 1
+    fi
+    obs_pw=""
+    ask_line PTZ_HTTP_USER "Camera web login: the user name you type to open a camera's settings page in a browser (often admin). Don't know it? Press Return and tell Anna:" 0
     if grep '^PTZ_HTTP_USER=' "$CFG" >/dev/null; then ask_line PTZ_HTTP_PASS "Camera web login password:" 1; fi
-    local strip=""
-    printf '%sPower strip: did it pass bench Form 4? Type yes to set it up now, or press Return to skip:%s ' "$BOLD" "$RST" >&2
-    IFS= read -r strip <&3 || true
-    if [ "${strip%$'\r'}" = yes ]; then
-      ask_line POWER_STRIP_URL "Power strip address (like http://192.168.1.40):" 0
+    # Lights: the power strip that switches the room lights. The address is enough as numbers
+    # (192.168.1.40); http:// is added here, so the agent never drops it.
+    local strip="" strip_url="" tries=0
+    while [ "$tries" -lt 3 ]; do
+      printf '%sPower strip for the room lights: its address (like 192.168.1.40). No power strip in this room? Press Return:%s ' "$BOLD" "$RST" >&2
+      IFS= read -r strip <&3 || true
+      strip="${strip%$'\r'}"
+      [ -n "$strip" ] || break
+      if strip_url="$(boot_strip_url "$strip")"; then break; fi
+      strip_url=""
+      warn "that is not an address the power strip answers on. Type the numbers only (like 192.168.1.40), without https."
+      tries=$((tries + 1))
+    done
+    strip=""
+    if [ -n "$strip_url" ]; then
+      printf 'POWER_STRIP_URL=%s\n' "$strip_url" >> "$CFG"
+      ASKED="$ASKED POWER_STRIP_URL"
+      ok "power strip address: $strip_url"
       ask_line POWER_STRIP_USER "Power strip user name:" 0
       ask_line POWER_STRIP_PASS "Power strip password:" 1
+    else
+      info "power strip: skipped, so the app cannot switch the lights in this room"
+    fi
+    # Mics: the OBS mic inputs this room has, in track order (README AUDIO_MICS).
+    local mics="" mic_list=""
+    tries=0
+    while [ "$tries" -lt 3 ]; do
+      printf '%sMics in OBS, in track order, with commas (like Mic 1,Mic 2). Four mics (Mic 1 to Mic 4)? Press Return:%s ' "$BOLD" "$RST" >&2
+      IFS= read -r mics <&3 || true
+      mics="${mics%$'\r'}"
+      [ -n "$mics" ] || break
+      if mic_list="$(boot_mic_list "$mics")"; then break; fi
+      mic_list=""
+      warn "use 1 to 4 OBS mic names with commas only (like Mic 1,Mic 2), no quotes or ; or |."
+      tries=$((tries + 1))
+    done
+    mics=""
+    if [ -n "$mic_list" ]; then
+      printf 'AUDIO_MICS=%s\n' "$mic_list" >> "$CFG"
+      ASKED="$ASKED AUDIO_MICS"
     fi
   elif [ "$MODE" = new ]; then
     # Dry run on a new Mini: no code is used. Placeholders let install.sh check its plan;
@@ -632,6 +735,28 @@ main() {
     2) SUMMARY="${RED}${BOLD}INSTALL FAILED${RST}: agent $RESULT. Send Anna this whole window." ;;
     3) SUMMARY="${YLW}${BOLD}AGENT DONE, RELAY FAILED${RST}: the agent is fine ($RESULT). Send Anna this whole window." ;;
   esac
+  # Room check: what the installed agent will do for uploads, lights and mics, read back from
+  # its plist (addresses and names only, never a password or key). Each line has a state.
+  local CHK_UP="not checked" CHK_LIGHTS="not checked" CHK_MICS="not checked" pv
+  pval() { /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PL" 2>/dev/null || true; }
+  if [ "$DRY" = 1 ]; then CHK_UP="not checked (dry run)"; CHK_LIGHTS="$CHK_UP"; CHK_MICS="$CHK_UP"
+  elif [ "$ROLLBACK" = 1 ] || [ ! -f "$PL" ]; then :
+  else
+    pv="$(pval S3_ENDPOINT)"; [ -n "$pv" ] || pv="$(pval R2_ENDPOINT)"
+    if [ -z "$(pval S3_BUCKET)$(pval R2_BUCKET)" ]; then CHK_UP="missing: no upload bucket, recordings stay on this Mini (tell Anna)"
+    elif [ -n "$pv" ]; then CHK_UP="on (${pv#https://})"
+    else CHK_UP="on (s3.$( r="$(pval S3_REGION)"; echo "${r:-us-east-1}" ).amazonaws.com, from the region)"; fi
+    pv="$(pval POWER_STRIP_URL)"
+    if [ -z "$pv" ]; then CHK_LIGHTS="missing: no power strip address, the app cannot switch the lights"
+    elif pv="$(boot_strip_url "$pv")"; then
+      CHK_LIGHTS="power strip $pv"
+      [ -n "$(pval POWER_STRIP_USER)" ] || CHK_LIGHTS="$CHK_LIGHTS (no user name: the strip may refuse)"
+    else CHK_LIGHTS="not usable: the power strip address is not an http address (tell Anna)"; fi
+    pv="$(pval AUDIO_MICS)"
+    if [ -z "$pv" ]; then CHK_MICS="Mic 1 to Mic 4 (the default four)"
+    elif pv="$(boot_mic_list "$pv")"; then CHK_MICS="$pv"
+    else CHK_MICS="not usable: the agent checks the default four (tell Anna)"; fi
+  fi
   REPORTED=1
   cat <<EOF
 
@@ -640,9 +765,13 @@ starter release: $ES_BOOT_VERSION  commit: $ES_BOOT_COMMIT
 mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')
 setup code: $CODE_USED
 prep installed:$( if [ "$MODE" != new ]; then echo ' not run (this Mini is already set up)'; elif [ -z "$PREP_DID" ]; then echo ' nothing'; else echo "$PREP_DID"; fi )
-room values typed (names only):${ASKED:- none}
+room values typed (names only):${ASKED:- none}$( [ "${OBS_PW_READ:-0}" = 1 ] && echo '
+read from OBS (names only): OBS_WS_PASSWORD' )
 agent: $RESULT
 preview relay: $RELAY
+uploads: $CHK_UP
+lights: $CHK_LIGHTS
+mics: $CHK_MICS
 time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ==================================
 EOF

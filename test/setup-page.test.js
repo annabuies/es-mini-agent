@@ -4,7 +4,7 @@
 // at the one address the /install/mini route serves, and the page must carry nothing private.
 //
 // The route lives in another repo (ab-wiki, es-site-edge). Set ES_SITE_EDGE_SRC to its
-// src/index.js to check the page against the real route; without it that one test is skipped.
+// src/install.js to check the page against the real route; without it that one test is skipped.
 //
 // What this cannot prove: how the page looks, that the Copy button works in Safari, or that
 // the iPad wording matches the app (those strings live in es-os-app).
@@ -49,7 +49,7 @@ test('every copy block is a command from bootstrap.sh\'s usage text, and all thr
 test('the paths use the right command: new Mini twice with --code, update with none', () => {
   const section = (id) => html.slice(html.indexOf(`<h2 id="${id}"`), html.indexOf('<h2', html.indexOf(`<h2 id="${id}"`) + 4) + 1 || undefined);
   const codes = (id) => blocks.filter((b) => section(id).includes(`id="${b.id}"`)).map((b) => b.code.replace(`curl -fsSL ${INSTALL_URL} | bash`, '').trim());
-  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --code', '-s -- --check']);
+  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --check', '-s -- --code']);
   assert.deepEqual(codes('update'), ['']);
   assert.deepEqual(codes('ipad'), []);
 });
@@ -64,6 +64,39 @@ test('what the page says Robbie will see is what the scripts print', () => {
   for (const link of ['https://github.com/exeldro/obs-source-record/releases/latest', 'https://github.com/DistroAV/DistroAV/releases/latest']) {
     assert.ok(html.includes(`href="${link}"`) && boot.includes(link), link);
   }
+});
+
+test('the step counts on the first screen match the steps, and every step can be walked', () => {
+  for (const flow of ['mini', 'ipad', 'update']) {
+    const body = html.slice(html.indexOf(`<div data-flow="${flow}">`)).split(/<div data-flow="|<div class="done"/)[1];
+    const steps = body.split('<section class="step"').slice(1);
+    const card = html.match(new RegExp(`<a href="#${flow}">.*?<span>(\\d+) (?:short )?steps?,`));
+    assert.equal(Number(card[1]), steps.length, flow);
+    for (const s of steps) {
+      assert.match(s, /^ data-next="[^"]+">\n<h3 tabindex="-1">/);
+    }
+  }
+});
+
+test('the text copied for Claude keeps the code and password rules, and says who runs the commands', () => {
+  for (const said of ['Never ask me for a setup code, a password, a passcode or a room token', 'Do not run the commands yourself', 'tell me to call Anna', 'Remind me to remove the setup code']) {
+    assert.ok(html.includes(said), said);
+  }
+});
+
+test('the Claude text is built with the rules, every step and the step you are on', () => {
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const from = script.indexOf('  function prompt(');
+  const source = script.slice(from, script.indexOf('\n  }\n', from) + 4);
+  const list = ['First', 'Second'].map((title) => ({ title, querySelector: () => ({ title }) }));
+  const context = vm.createContext({ names: { mini: 'Mac mini' }, steps: () => list, flat: (el) => el.title, text: (el) => `body of ${el.title}` });
+  const [fresh, midway] = vm.runInContext(`${source}\n[prompt(null), prompt({ flow: 'mini', at: 2 })]`, context);
+  for (const said of ['Never ask me for a setup code', 'Start with step 1.', '## Step 1 of 2: First\nbody of First', '## Step 2 of 2: Second\nbody of Second']) {
+    assert.ok(fresh.includes(said), said);
+  }
+  assert.ok(midway.includes('I am on step 2 of 2 (Second)'));
+  assert.match(script, /getElementById\('ask-text'\)\.value = prompt\(r\)/, 'the box is filled from it');
+  assert.match(script, /writeText\(box\.value\)/, 'and the button copies the box');
 });
 
 test('one static file: nothing is loaded from another site', () => {
@@ -84,15 +117,34 @@ test('nothing private: no setup code, key, id, email or room name', () => {
 
 test('it speaks as one person and says the code rule', () => {
   assert.doesNotMatch(text, /\b(we|we're|we'll|our|us)\b/i);
-  assert.match(text, /I never send a code in Slack/);
-  assert.match(text, /read it to you on the phone/);
+  assert.match(text, /message me on Slack\. I make it and send it to you there/);
+  assert.match(text, /Paste the code only into Terminal/);
+  assert.doesNotMatch(text, /[Cc]all me/);
   assert.match(text, /I add the room in the cloud/);
 });
 
 const edge = process.env.ES_SITE_EDGE_SRC;
-test('the page\'s address is the one the /install/mini route answers', { skip: !edge && 'set ES_SITE_EDGE_SRC to es-site-edge/src/index.js' }, async () => {
+test('the page\'s address is the one the /install/mini route answers', { skip: !edge && 'set ES_SITE_EDGE_SRC to es-site-edge/src/install.js' }, async () => {
   const { INSTALL_MINI_PATH, INSTALL_MINI_REPO, installTarget } = await import(pathToFileURL(edge));
   assert.equal(new URL(INSTALL_URL).pathname, INSTALL_MINI_PATH);
   assert.ok(boot.includes(`BOOT_REPO_URL="${INSTALL_MINI_REPO}"`));
   assert.equal(installTarget('v2026.11.09-1'), `${INSTALL_MINI_REPO}/releases/download/v2026.11.09-1/bootstrap.sh`);
+});
+
+test('the page and the starter say the same thing about uploads, lights and mics (The Florence, 2026-12-17)', () => {
+  const boot = fs.readFileSync(path.join(__dirname, '..', 'bootstrap.sh'), 'utf8');
+  // the questions the page lists, in the starter's own words
+  assert.ok(boot.includes('Power strip for the room lights: its address (like 192.168.1.40)'));
+  assert.ok(boot.includes('Mics in OBS, in track order, with commas (like Mic 1,Mic 2)'));
+  assert.ok(html.includes('<dt>Power strip for the room lights</dt>') && html.includes('<dt>Mics in OBS</dt>'));
+  // the report lines the page tells people to look for are the ones the starter prints
+  for (const line of ['uploads: on', 'lights: power strip http://', 'mics:', 'uploads: missing', 'lights: missing', 'not usable']) {
+    assert.ok(html.includes(line), `page: ${line}`);
+  }
+  assert.match(boot, /^uploads: \$CHK_UP$/m);
+  assert.match(boot, /^lights: \$CHK_LIGHTS$/m);
+  assert.match(boot, /^mics: \$CHK_MICS$/m);
+  assert.ok(boot.includes('CHK_LIGHTS="power strip $pv"') && boot.includes('CHK_UP="on (') && boot.includes('CHK_UP="missing:') && boot.includes('CHK_LIGHTS="missing:') && boot.includes('CHK_LIGHTS="not usable:'));
+  // no yes gate before the power strip any more
+  assert.doesNotMatch(boot, /Type yes to set it up now/);
 });

@@ -88,15 +88,26 @@ function parseSwitchable(raw) {
   return { switchable, rejected };
 }
 
+// POWER_STRIP_URL: the strip's address. "http://192.168.1.250" and a bare "192.168.1.250"
+// (what people type, The Florence 2026-12-17) both work: a value with no scheme gets
+// http:// in front. https:// and any other scheme stay refused (the strip speaks http).
 function parseBaseUrl(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null;
+  let text = raw.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `http://${text}`;
   try {
-    const url = new URL(raw.trim());
+    const url = new URL(text);
     if (url.protocol !== 'http:' || !url.hostname) return null;
     return url.origin;
   } catch (_) {
     return null;
   }
+}
+
+// What the diag says about the address: set, missing, or typed but not usable.
+function addressState(raw, baseUrl) {
+  if (baseUrl) return 'set';
+  return typeof raw === 'string' && raw.trim() ? 'not_usable' : 'missing';
 }
 
 function readPowerConfig(env) {
@@ -107,8 +118,13 @@ function readPowerConfig(env) {
   }
   const username = typeof source.POWER_STRIP_USER === 'string' ? source.POWER_STRIP_USER : '';
   const password = typeof source.POWER_STRIP_PASS === 'string' ? source.POWER_STRIP_PASS : '';
+  const baseUrl = parseBaseUrl(source.POWER_STRIP_URL);
+  if (!baseUrl && typeof source.POWER_STRIP_URL === 'string' && source.POWER_STRIP_URL.trim()) {
+    console.warn('[es-mini-agent] power: POWER_STRIP_URL is set but not a usable http address (value not shown); lights stay off');
+  }
   return {
-    baseUrl: parseBaseUrl(source.POWER_STRIP_URL),
+    baseUrl,
+    address: addressState(source.POWER_STRIP_URL, baseUrl),
     credentials: username ? { username, password } : null,
     switchable,
     rejected,
@@ -120,6 +136,7 @@ function describePower(config) {
   const current = config || {};
   return {
     configured: !!current.baseUrl,
+    address: current.address || (current.baseUrl ? 'set' : 'missing'),
     auth: current.credentials ? 'configured' : 'none',
     outlets: Object.assign({}, OUTLET_MAP),
     switchable: Array.isArray(current.switchable) ? current.switchable.slice() : [],
