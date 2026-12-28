@@ -16,6 +16,7 @@ const { parseAudioDevices, readLauncherState } = require('./room-state');
 const NDI_DIRS = ['/usr/lib', '/usr/lib64', '/usr/local/lib'];
 const STARTED_OK = ['started', 'already_ready', 'recovered', 'force_quit_recovered'];
 const OPEN_OBS = 'OBS did not answer on this Mini: open OBS, then run the line again';
+const REFUSED_OBS = 'OBS closed the connection: check that its WebSocket password is the one this Mini was set up with';
 
 /** -> { code, out }, or null when it could not run or gave no answer in time. */
 function run(cmd, args) {
@@ -46,7 +47,8 @@ async function macLines(exec) {
   if (!Number.isFinite(major)) out.macos = unread('the version did not read');
   else out.macos = major >= 14 ? ok(version) : wrong(`${version} is older than 14`);
 
-  if (!audio || audio.code !== 0 || !audio.out.trim()) {
+  // No device line at all is a listing that did not read, not a room with no interface.
+  if (!audio || audio.code !== 0 || !/^ {8}\S.*:$/m.test(audio.out)) {
     out.iface = unread('the sound devices did not read');
     out.rates = out.iface;
   } else {
@@ -80,11 +82,15 @@ async function obsLines(request, mics) {
     return res.responseData || {};
   };
   let version = '';
-  try { version = String((await ask('GetVersion')).obsVersion || ''); } catch (_) { /* OBS closed, or another password */ }
+  let why = OPEN_OBS;
+  try { version = String((await ask('GetVersion')).obsVersion || ''); } catch (e) {
+    // OBS closes a connection it refuses; nothing listening is an error instead.
+    if (e && e.message === 'obs_socket_closed_during_handshake') why = REFUSED_OBS;
+  }
   if (!version) {
-    out.obs = unread(OPEN_OBS);
-    out.mics = unread(OPEN_OBS);
-    out.stream = unread(OPEN_OBS);
+    out.obs = unread(why);
+    out.mics = unread(why);
+    out.stream = unread(why);
     return out;
   }
   out.obs = ok(version);
@@ -118,7 +124,7 @@ async function obsLines(request, mics) {
 
 function lastStartLine(statePath) {
   const { st, at, aud } = readLauncherState(statePath);
-  if (!st) return unread('no start recorded yet: it is written when the Mini next starts OBS');
+  if (!st) return unread(at ? `the start at ${at} recorded no result: look at OBS on this Mini` : 'no start recorded yet: it is written when the Mini next starts OBS');
   const when = at ? ` at ${at}` : '';
   if (!STARTED_OK.includes(st)) return wrong(`${st}${when}`);
   if (aud === 'missing') return wrong(`${st}${when}, but the audio devices were not there`);

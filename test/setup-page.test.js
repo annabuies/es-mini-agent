@@ -179,3 +179,11 @@ test('nobody leaves before the take came back and the screen was opened; what ea
   assert.match(installer, /^OBS settings backup: \$OBS_BACKUP$/m);
   assert.match(installer, /OBS_BACKUP="copied and verified"/);
 });
+
+test('the recording gets its own encoder, and an update says what to do at a sign-in screen', () => {
+  const tracks = text.slice(text.indexOf('One track per mic'), text.indexOf('Let me reach the Mini'));
+  assert.match(tracks, /Video Encoder[\s\S]*Apple VT H264 Hardware Encoder/);
+  assert.match(tracks, /never\s+"?\(?Use stream encoder/);
+  const update = text.slice(text.indexOf('Run the line, with no code'), text.indexOf('Tell me the iPad is on the waiting screen'));
+  assert.match(update, /REMOTE ACCESS: sign in now[\s\S]*press\s+Return/);
+});

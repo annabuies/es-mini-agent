@@ -164,7 +164,7 @@ dd{margin:0}
 <p>The mic check reads Mic 1 from track 1, Mic 2 from track 2, and so on. Nothing else may be on those tracks.</p>
 <ol><li>In OBS, click <b>Edit</b>, then <b>Advanced Audio Properties</b>.</li>
 <li>In the Tracks boxes, tick only track 1 for <b>Mic 1</b>, only track 2 for <b>Mic 2</b>, and so on. Untick every track for anything that is not a room mic.</li>
-<li>Click <b>OBS</b>, then <b>Settings</b>, <b>Output</b>. At <b>Output Mode</b>, choose <b>Advanced</b>. Open the <b>Recording</b> tab. At Audio Track, tick one box per mic (two mics: 1 and 2 only). Press <b>OK</b>.</li></ol>
+<li>Click <b>OBS</b>, then <b>Settings</b>, <b>Output</b>. At <b>Output Mode</b>, choose <b>Advanced</b>. Open the <b>Recording</b> tab. At <b>Video Encoder</b>, choose <b>Apple VT H264 Hardware Encoder</b>, never "(Use stream encoder)". At Audio Track, tick one box per mic (two mics: 1 and 2 only). Press <b>OK</b>.</li></ol>
 <div class="see"><span class="k">You should see</span><p>Each mic with one tick, each on its own track. Write down the mic names in track order: you type them in the next step.</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me a screenshot of the Advanced Audio Properties window.</p></div>
 </section>
@@ -262,7 +262,7 @@ dd{margin:0}
 <h3 tabindex="-1">Run the line, with no code</h3>
 <p>It installs nothing new on the Mac. Only when nothing is booked in that room for the next 30 minutes. On the Mini, open Terminal, paste, press <kbd>Return</kbd>.</p>
 <div class="copy"><code id="c-update">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-update">Copy</button></div>
-<p>If it says "Type yes and press Return", type <b>yes</b>.</p>
+<p>If it says "Type yes and press Return", type <b>yes</b>. If it shows "REMOTE ACCESS: sign in now" and I gave you no account for it, press <kbd>Return</kbd>.</p>
 <div class="see"><span class="k">You should see</span><p>The last lines say "DONE", with agent "SUCCESS" or "ALREADY INSTALLED (no change)". The report also says "uploads: on", "lights:" and "mics:".</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window, with the setup code covered.</p></div>
 </section>

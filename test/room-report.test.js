@@ -25,7 +25,7 @@ function fakeObs({ inputs = ['Mic 1', 'Mic 2'], profile = {}, down = false } = {
     asked,
     request: async (type, data) => {
       asked.push(type);
-      if (down) throw new Error('obs_connect_failed');
+      if (down) throw new Error(down === true ? 'obs_connect_failed' : down);
       if (type === 'GetVersion') return answer({ obsVersion: '32.1.0' });
       if (type === 'GetInputList') return answer({ inputs: inputs.map((inputName) => ({ inputName })) });
       if (type === 'GetProfileParameter') return answer({ parameterValue: profile[`${data.parameterCategory}/${data.parameterName}`] ?? null, defaultParameterValue: null });
@@ -86,6 +86,15 @@ test('no answer is never ok: OBS shut, commands failing, no interface', async (t
   assert.equal(bare.get('sample rates'), 'missing (no audio interface)');
   const noMics = await report(t, { env: {}, obs: { inputs: [] } });
   assert.equal(noMics.get('mics in OBS'), 'wrong (0 of 4; not in OBS: Mic 1, Mic 2, Mic 3, Mic 4)');
+});
+
+test('what could not be told apart is not reported as a fault of the room', async (t) => {
+  const none = await report(t, { mac: { system_profiler: { code: 0, out: 'Audio:\n\n    Devices:\n\n' } } });
+  assert.equal(none.get('audio interface'), 'not checked (the sound devices did not read)');
+  const refused = await report(t, { obs: { down: 'obs_socket_closed_during_handshake' } });
+  assert.match(refused.get('OBS'), /^not checked \(OBS closed the connection: check that its WebSocket password/);
+  const blank = await report(t, { state: { result: null, at: '2026-12-28T10:00:00Z' } });
+  assert.equal(blank.get('OBS last start'), 'not checked (the start at 2026-12-28T10:00:00Z recorded no result: look at OBS on this Mini)');
 });
 
 // ---------- through the starter ----------
