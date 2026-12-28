@@ -148,3 +148,11 @@ test('the page and the starter say the same thing about uploads, lights and mics
   // no yes gate before the power strip any more
   assert.doesNotMatch(boot, /Type yes to set it up now/);
 });
+
+test('a bad room check asks for the report, not a second run that only re-reads (audit P2-6)', () => {
+  // An update run asks no room questions, so running the line again cannot fix a "missing".
+  assert.doesNotMatch(text, /Run the line again with no code/);
+  assert.match(text, /"not usable"\? Send me .*I fix it from my side/);
+  // The per-mic Audio Track boxes exist only in OBS's Advanced output mode.
+  assert.match(text, /Output Mode\s*, choose\s+Advanced\s*\.[\s\S]*At Audio Track/);
+});
