@@ -738,6 +738,7 @@ module.exports = {
   BOTTLE_SHA256,
   LABEL,
   TAILSCALE_VERSION,
+  agentBusy,
   createRemoteAccess,
   hostnameFor,
   installerStep,

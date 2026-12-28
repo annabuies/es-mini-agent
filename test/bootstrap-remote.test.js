@@ -15,6 +15,9 @@ const {
 const { VERSION, URL_SECRET, FAKE_TAILSCALE, FAKE_LAUNCHCTL } = require('./helpers/fake-tailscale');
 
 const LOGIN = 'owner@example.com';
+// For a sign-in that is expected to arrive: the step ends the moment it does, and a busy
+// Mac can take well over 1.5 s for the fake's four status reads.
+const ARRIVES = { REMOTE_ACCESS_WAIT_MS: '30000' };
 const LINK_PART = 'TESTSIGNIN';
 
 // A port with nothing on it, so the step's "is a take running?" meets no agent.
@@ -120,6 +123,8 @@ test('--remote-login: the sign-in link goes to the screen only, and the account 
   const r = m.run(['--remote-login', 'Owner@Example.com']);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^remote access: sign-in needed \(run the line again to see the link\)$/m);
+  // "Again" is not the line a new Mini was set up with: that one has --code, which now stops.
+  assert.match(r.out, /^ {2}curl -fsSL https:\/\/evrybdystudios\.com\/install\/mini \| bash -s -- --remote-login ACCOUNT$/m);
   assert.ok(m.sb.screen().includes(URL_SECRET), 'shown on the screen');
   assert.match(m.sb.screen(), /sign in as owner@example\.com/);
   assert.ok(m.sb.screen().startsWith('\u001b[?1049h') && m.sb.screen().endsWith('\u001b[?1049l'), 'on the alternate screen, taken off again');
@@ -132,7 +137,7 @@ test('--remote-login: the sign-in link goes to the screen only, and the account 
 
 test('the expected account signing in while the step waits reads connected; a later run touches nothing', SKIP, async (t) => {
   const m = await mini(t, { world: { loginAfter: 4, loginAs: LOGIN } });
-  const r = m.run(['--remote-login', LOGIN]);
+  const r = m.run(['--remote-login', LOGIN], ARRIVES);
   assert.match(r.out, /^remote access: connected$/m, r.out);
   assert.equal(m.world().shields, false);
   linkOnScreenOnly(m.sb, r.out);
@@ -148,7 +153,7 @@ test('the expected account signing in while the step waits reads connected; a la
 
 test('another account is signed out and reads missing: the guard holds through the starter', SKIP, async (t) => {
   const m = await mini(t, { world: { loginAfter: 4, loginAs: 'stranger@elsewhere.test' } });
-  const r = m.run(['--remote-login', LOGIN]);
+  const r = m.run(['--remote-login', LOGIN], ARRIVES);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^remote access: missing \(another account signed in and was signed out\)$/m);
   assert.match(r.out, /bash -s -- --remote-login ACCOUNT$/m);

@@ -981,7 +981,7 @@ No new setup code is needed. Delete the file afterwards.
 EOF
   fi
   case "$CHK_RA" in
-    missing*)
+    missing*|sign-in*)
       cat <<'EOF'
 NEXT for remote access: run this line with the account Anna gives you in place of ACCOUNT, and
 open the link it shows. No new setup code is needed.
