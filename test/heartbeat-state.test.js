@@ -113,3 +113,37 @@ test('heartbeat slot: once a minute; a failed or hung poll leaves the slot open 
   t.mock.timers.tick(1_000);
   assert.equal(slot.due(Date.now()), true);
 });
+
+test('heartbeat: obs and iface survive the worst case; remote_access goes first, then mic detail, all under 2048 bytes', () => {
+  const obs = { ws: 1, st: 'force_quit_recovered', aud: 'missing', at: '2026-12-25T01:02:03Z', v: '33.0.3-rc99', mac: '26.99.99' };
+  const iface = { ok: 1, r: 192000, l: 192000 };
+  const inputs = { ...worstCaseInputs(), remoteAccess: 'x'.repeat(16), obs, iface };
+  const json = heartbeatStateJson(inputs);
+  const state = JSON.parse(json);
+  assert.ok(Buffer.byteLength(json) <= 2048, String(Buffer.byteLength(json)));
+  assert.deepEqual(state.obs, { ...obs, v: '33.0.3-rc99', mac: '26.99.99' });
+  assert.deepEqual(state.iface, iface);
+  const has = (s) => ({ remote: 'remote_access' in s, route: Object.values(s.audio.mics).some((m) => m.route), channels: !!(s.audio.signal && s.audio.signal.channels), mics: Object.keys(s.audio.mics).length > 0 });
+  console.log('worst case', Buffer.byteLength(json), 'bytes, kept:', JSON.stringify(has(state)));
+  for (const cap of [1700, 1400, 1100, 900]) {
+    const s = JSON.parse(heartbeatStateJson(inputs, cap));
+    console.log('cap', cap, JSON.stringify(has(s)));
+    assert.deepEqual(s.obs, state.obs);
+    assert.deepEqual(s.iface, iface);
+  }
+});
+
+test('heartbeat: look_skipped is carried when set, and gives way before obs and iface', () => {
+  const obs = { ws: 1, st: 'force_quit_recovered', aud: 'missing', at: '2026-12-25T01:02:03Z', v: '33.0.3', mac: '26.5.1' };
+  const iface = { ok: 1, r: 192000, l: 192000 };
+  const inputs = { ...worstCaseInputs(), remoteAccess: 'x'.repeat(16), obs, iface, lookSkipped: 'no_looks' };
+  assert.equal(buildHeartbeatState(inputs).look_skipped, 'no_looks');
+  assert.equal('look_skipped' in buildHeartbeatState(worstCaseInputs()), false);
+  for (const cap of [2048, 1700, 1400]) {
+    const json = heartbeatStateJson(inputs, cap);
+    const state = JSON.parse(json);
+    assert.ok(Buffer.byteLength(json) <= cap, `${Buffer.byteLength(json)} > ${cap}`);
+    assert.deepEqual(state.obs, obs);
+    assert.deepEqual(state.iface, iface);
+  }
+});

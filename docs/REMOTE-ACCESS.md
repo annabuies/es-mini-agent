@@ -2,13 +2,44 @@
 
 Fix a Mini without driving to it. The agent installs Tailscale on request and runs it as the Mini's own user: no admin password, no visit. You then use Screen Sharing (and SSH, if Remote Login is on) from your Mac.
 
-It is off until you queue it. Module: `remote-access.js`. Op: `remote_access`, with `setup`, `status` and `remove`. Only the relay queue can run it; the agent's HTTP route answers `not_found`.
+It is off until somebody sets it up: the install line on the Mini (next section), or a queued command. Module: `remote-access.js`. Op: `remote_access`, with `setup`, `status` and `remove`. Over the network only the relay queue can run it; the agent's HTTP route answers `not_found`.
 
 ## What it needs
 
 - Apple silicon and **macOS 15 or later** (the pinned build does not run on older ones). Setup says `macos_too_old` or `unsupported_arch` and changes nothing.
 - Screen Sharing on, and the password of the Mini's user.
-- That user logged in. It is a user LaunchAgent (`com.es.remote-access`), so **nothing works before login**, after a reboot or a power cut included. The Mini at each property logs in by itself. For a **new** install with an admin at the keyboard, the standard stays Tailscale's system daemon, which runs before login.
+- That user logged in. It is a user LaunchAgent (`com.es.remote-access`), so **nothing works before login**, after a reboot or a power cut included. The Mini at each property logs in by itself. So automatic login must be on and FileVault off; the install report has a line for each.
+
+## Set up with the install line
+
+A new Mini is asked for the account to sign in with. On a Mini that is already set up, add it to the line:
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --remote-login OWNER@example.com --remote-tailnet TAILNET
+```
+
+(`--remote-tailnet` may be left out, but it can't be added later without removing remote access first. The line installs remote access only once the install pin points at a release that has this step.)
+
+The sign-in link is shown on the Mini's own screen and nowhere else: not in the report, not in a log. Sign in there within 5 minutes, or press Return and run the line again later. The report states it:
+
+| `remote access:` line | Meaning |
+| --- | --- |
+| `connected` | the expected account is signed in and the shields are down |
+| `sign-in needed` | set up, nobody has signed in: run the line again for the link |
+| `missing (…)` | not set up, or setup did not finish; the reason is in the brackets |
+| `not checked (…)` | dry run, rollback, or the install did not finish |
+
+`screen sharing:`, `automatic login:` and `FileVault:` are read, never changed. A run that cannot finish this step still finishes the install. It does not start while a take is recording or paused, or an upload is running (a Start in its first seconds is not seen). A Mini already connected as asked is left untouched, and a run without the flags keeps the stored account and tailnet. A different account or tailnet typed on a Mini that may be signed in changes nothing, so a typo cannot sign a working connection out. To move a Mini to another account, remove remote access first (queue `remove`, below, or delete the machine in the Tailscale console), then run the line with the new account. That move has not been tried on a real Mini.
+
+## Why this and not Tailscale's system service
+
+Chosen 28 Dec 2026 for the install line. The system service runs before login, which this does not. This one was chosen anyway:
+
+- **The account guard.** Shields stay up until the named account is seen. The system service has no such check: whoever opens its sign-in link decides which network the Mini joins, and it accepts connections at once.
+- **One line, no admin step.** No package to install, no admin password, nothing to click through.
+- **One thing to support.** It is what both studio Minis run since 25 Dec 2026, and the Fleet heartbeat reports it.
+
+The cost: after a restart nothing is reachable until the Mini's user is logged in. A studio Mini needs automatic login anyway, for OBS. Where a property will not allow automatic login, or wants FileVault on, set up the system service by hand instead, with an admin present.
 
 ## What setup does
 

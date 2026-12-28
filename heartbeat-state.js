@@ -68,7 +68,7 @@ function compactAudio(block, options) {
  * The heartbeat state object from the agent's cached samples (never I/O).
  * inputs: { recording, paused, uploadsQueued, masterActive, cameraReachability,
  *           diskUsage, powerHealth, audio (full or compact block), webhookPending,
- *           previewCamera, remoteAccess }
+ *           previewCamera, remoteAccess, obs, iface, lookSkipped }
  * webhook_pending (A8) is omitted when nothing is pending (the cloud alerts on
  * count > 0 only); else { count, oldest_age_s } plus gave_up when any gave up.
  */
@@ -108,6 +108,16 @@ function buildHeartbeatState(inputs, options) {
   };
   // Remote access state from the watcher's cache; absent on a Mini never set up.
   if (typeof i.remoteAccess === 'string' && i.remoteAccess) out.remote_access = i.remoteAccess.slice(0, 16);
+  // Room state, sampled on timers (room-state.js). Never trimmed for size.
+  if (i.obs && typeof i.obs === 'object') {
+    const o = i.obs;
+    const short = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+    out.obs = { ws: o.ws ? 1 : 0, st: short(o.st, 20), aud: short(o.aud, 7) };
+    for (const [key, max] of [['at', 24], ['v', 12], ['mac', 10]]) if (short(o[key], max)) out.obs[key] = short(o[key], max);
+  }
+  if (i.iface && typeof i.iface === 'object') out.iface = { ok: i.iface.ok ? 1 : 0, r: num(i.iface.r), l: num(i.iface.l) };
+  // Why preset 1 was not recalled for a camera that came back (camera-comeback.js).
+  if (typeof i.lookSkipped === 'string' && i.lookSkipped) out.look_skipped = i.lookSkipped.slice(0, 16);
   const wp = i.webhookPending;
   if (wp && Number.isFinite(wp.count) && wp.count > 0) {
     out.webhook_pending = { count: wp.count, oldest_age_s: Number.isFinite(wp.oldest_age_s) ? wp.oldest_age_s : null };
@@ -118,7 +128,7 @@ function buildHeartbeatState(inputs, options) {
 
 /**
  * The JSON the Worker will see, kept under its 2048-byte cap: if a state ever
- * outgrows it, remote_access goes, then the mic routes (status keeps them), then the per-mic
+ * outgrows it, remote_access goes, then look_skipped, then the mic routes (status keeps them), then the per-mic
  * detail (the audio level and codes stay).
  */
 function heartbeatStateJson(inputs, maxBytes) {
@@ -127,6 +137,7 @@ function heartbeatStateJson(inputs, maxBytes) {
   if (Buffer.byteLength(json) <= cap) return json;
   // remote_access goes first: it must never push out what the heartbeat already carried.
   if (inputs && inputs.remoteAccess) return heartbeatStateJson({ ...inputs, remoteAccess: null }, cap);
+  if (inputs && inputs.lookSkipped) return heartbeatStateJson({ ...inputs, lookSkipped: null }, cap);
   const noRoute = buildHeartbeatState(inputs, { route: false });
   json = JSON.stringify(noRoute);
   if (Buffer.byteLength(json) <= cap) return json;

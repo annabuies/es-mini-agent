@@ -31,7 +31,8 @@ Core + optional env vars:
 | `MASTER_RECORD`      | no       | `1`                           | defaults to `1` when `OBS_SOURCES` is set; use `0` to disable the OBS main recording rollback |
 | `AUDIO_MICS`         | no       | unset = `Mic 1,Mic 2,Mic 3,Mic 4` | the OBS mic inputs this room has, comma-separated in track order (The Florence: `Mic 1,Mic 2`); the mic check and the post-stop audio check look only at these. 1-4 names, commas only, no quotes; unset = the four (silent); empty, more than 4, a name over 64 characters or with `;` `|` or quotes = the four, with a WARN at start. The post-stop check reads the master's first N recorded tracks, so record exactly these mics, in this order (The Florence: Mic 1 on track 1, Mic 2 on track 2, recording tracks 1-2 only) |
 | `AUDIO_SPLIT`        | no       | `1` with master recording     | split confirmed master audio tracks; use `0` to keep the master but skip mic files |
-| `POWER_STRIP_URL`    | no       | `http://172.16.1.40`          | Digital Loggers Pro 10 (`studio-power`); unset → `power` op answers `power_unconfigured` |
+| `POWER_STRIP_URL`    | no       | `http://172.16.1.40`          | Digital Loggers Pro 10 (`studio-power`); unset → `power` op answers `power_unconfigured`. A bare address (`192.168.1.250`) gets `http://` in front; `https://` or anything else is not usable (WARN at start, diag `power.address: "not_usable"`, lights stay off). The starter asks for it and adds `http://` itself |
+| `S3_ENDPOINT`        | for uploads | `https://<account>.r2.cloudflarestorage.com` | upload address. Never built from the region: without it uploads are off and the recordings stay on the Mini. A new Mini gets it from the setup code (only an R2 address is accepted) or from a storage file (`bootstrap.sh --storage`) |
 | `POWER_STRIP_USER` / `POWER_STRIP_PASS` | no | `(empty)`             | strip digest login; lives only in the live plist on this Mini, never in git |
 | `POWER_OUTLETS_SWITCHABLE` | no | `lights`                       | comma-separated; only `lights` / `evo` accepted, `router` / `poe` / `mini` / `nas` refused in code |
 
@@ -40,6 +41,10 @@ Set these variables in your shell for local development. For launchd, pass them 
 ## Fleet heartbeat
 
 The normal authenticated command poll includes a non-blocking heartbeat at most once per minute. It reports the agent release and self-update commit plus bounded recording, upload, and master state; it uses the existing poll URL and needs no new Mini environment variable. A cloud endpoint that has not yet received the matching database migration ignores these query parameters, so staged rollout leaves command polling unchanged.
+
+## Power cuts
+
+How the room comes back, what the heartbeat reports, how it reaches a Mini and the pull-the-plug test: [docs/POWER-CUT.md](docs/POWER-CUT.md).
 
 ## Run locally (quick bench test)
 

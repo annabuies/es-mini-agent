@@ -89,12 +89,13 @@ test('a wrong install.sh hash stops before any code is used or anything is insta
 
 test('new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone', SKIP, (t) => {
   const sb = sandbox(t);
-  // code prompted (bare --code), then OBS password, PTZ user, PTZ password, strip: yes + 3
-  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\nyes\nhttp://192.168.1.40\nadmin\n${TYPED.stripPass}\n`;
+  // code prompted (bare --code), then OBS folder, OBS password, PTZ user, PTZ password,
+  // strip address typed as numbers only (The Florence, 2026-12-17) + user + password, mics
+  const answers = `${CODE.toLowerCase().replace('-', ' ')}\n\n${TYPED.obs}\n${TYPED.ptzUser}\n${TYPED.ptzPass}\n192.168.1.40\nadmin\n${TYPED.stripPass}\n Mic 1 , Mic 2\n`;
   const r = sb.run(['--code'], answers);
   assert.equal(r.code, 0, r.out);
   // the code went to the endpoint in the body, normalised, never on a command line
-  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}"}`);
+  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}","accepts":["S3_ENDPOINT"]}`);
   assert.ok(!sb.read('curl-argv').includes(CODE));
   // install.sh got the pinned release and --obs-launcher (fresh Mini), nothing else
   assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
@@ -108,7 +109,11 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   assert.ok(cfg.includes('BUILDING_ID=fsu-1\n'));
   assert.ok(cfg.includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
   assert.ok(cfg.includes(`PTZ_HTTP_USER=admin\nPTZ_HTTP_PASS=${TYPED.ptzPass}\n`));
-  assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`));
+  assert.ok(cfg.includes(`POWER_STRIP_URL=http://192.168.1.40\nPOWER_STRIP_USER=admin\nPOWER_STRIP_PASS=${TYPED.stripPass}\n`), 'http:// added to a bare address');
+  // uploads: today's cloud answer has no address, and the starter never builds one
+  assert.ok(!cfg.includes('S3_ENDPOINT'));
+  assert.match(r.out, /uploads: missing \(the setup code brought no storage address\)/);
+  assert.ok(cfg.includes('AUDIO_MICS=Mic 1,Mic 2\n'), 'mics trimmed, in order');
   // install.sh's stdin is not the piped script
   assert.equal(sb.read('install-stdin'), '');
   // the settings file is gone, the whole temp folder too
@@ -118,7 +123,7 @@ test('new Mini with a code: settings + typed room passwords reach install.sh in 
   // nothing secret on stdout/stderr or on any command line while curl and install.sh ran
   noSecrets(r.out, 'output');
   noSecrets(sb.allPs(), 'ps snapshot');
-  assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD PTZ_HTTP_USER PTZ_HTTP_PASS POWER_STRIP_URL POWER_STRIP_USER POWER_STRIP_PASS/);
+  assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD PTZ_HTTP_USER PTZ_HTTP_PASS POWER_STRIP_URL POWER_STRIP_USER POWER_STRIP_PASS AUDIO_MICS/);
   assert.match(r.out, /setup code: used for building fsu-1/);
   assert.match(r.out, /agent: SUCCESS/);
   assert.match(r.out, /preview relay: skipped \(no certificate yet\)/);
@@ -140,9 +145,177 @@ test('empty answers leave optional keys out; the power strip is skipped by defau
   const keys = sb.read('cfg-content').trim().split('\n').map((l) => l.split('=')[0]);
   assert.deepEqual(keys.sort(), ['BUILDING_ID', 'OBS_RECORD_DIR', 'OBS_SOURCES', 'RECORD_CONTROL_KEY', 'S3_ACCESS_KEY_ID', 'S3_BUCKET',
     'S3_REGION', 'S3_SECRET_ACCESS_KEY', 'UPLOAD_CONFIRMED_WEBHOOK_URL']);
+  assert.match(r.out, /power strip: skipped, so the app cannot switch the lights in this room/);
   assert.match(r.out, /room values typed \(names only\): none/);
   // PTZ password is only asked when a PTZ user was given: only the OBS read was hidden
   assert.deepEqual(sb.read('stty.log').trim().split('\n'), ['stty -echo', 'stty echo']);
+});
+
+function writeObsWs(sb, obj) {
+  const dir = path.join(sb.home, 'Library', 'Application Support', 'obs-studio', 'plugin_config', 'obs-websocket');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(obj));
+}
+
+test('OBS has a WebSocket password: it is read from OBS, never asked, never shown', SKIP, (t) => {
+  const sb = sandbox(t);
+  writeObsWs(sb, { first_load: false, server_enabled: true, server_port: 4455, alerts_enabled: false,
+    auth_required: true, server_password: TYPED.obs });
+  // the code is typed (bare --code) so the ps check below proves no command line carries it;
+  // then OBS folder, PTZ user (none), strip (skip): no OBS password line
+  const r = sb.run(['--code'], `${CODE}\n\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(sb.read('cfg-content').includes(`OBS_WS_PASSWORD=${TYPED.obs}\n`));
+  assert.doesNotMatch(r.out, /OBS WebSocket password \(OBS > Tools/);
+  assert.match(r.out, /OBS WebSocket password: read from OBS on this Mini \(not shown, nothing to type\)/);
+  assert.match(r.out, /room values typed \(names only\): none\nread from OBS \(names only\): OBS_WS_PASSWORD/);
+  assert.ok(!sb.has('stty.log') || sb.read('stty.log').trim() === '', 'nothing hidden was asked');
+  assert.ok(!r.out.includes(TYPED.obs), 'password not on screen');
+  noSecrets(r.out, 'output');
+  noSecrets(sb.allPs(), 'ps snapshot');
+});
+
+test('OBS authentication off, or no password: the starter asks as before', SKIP, (t) => {
+  for (const obj of [{ auth_required: false, server_password: TYPED.obs }, { auth_required: true, server_password: '' }]) {
+    const sb = sandbox(t);
+    writeObsWs(sb, obj);
+    const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\n`);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /OBS WebSocket password \(OBS > Tools/);
+    assert.match(r.out, /room values typed \(names only\): OBS_WS_PASSWORD\n/);
+    assert.doesNotMatch(r.out, /read from OBS/);
+  }
+});
+
+test('plain-word prompts: setup code says Slack, camera login says what it is, lights and mics asked plainly, no bench Form 4', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code'], `${CODE}\n\n${TYPED.obs}\n\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Setup code from Anna \(XXXX-XXXX\)\. Message her on Slack, then paste it here:/);
+  assert.match(r.out, /Camera web login: the user name you type to open a camera's settings page in a browser/);
+  assert.match(r.out, /Power strip for the room lights: its address \(like 192\.168\.1\.40\)\. No power strip in this room\? Press Return:/);
+  assert.match(r.out, /Mics in OBS, in track order, with commas \(like Mic 1,Mic 2\)/);
+  assert.doesNotMatch(r.out, /Type yes/);
+  assert.doesNotMatch(r.out, /Form 4/);
+});
+
+test('power strip typed with https or junk: asked again (3 tries), then skipped; nothing usable reaches install.sh', SKIP, (t) => {
+  const sb = sandbox(t);
+  // OBS folder, OBS password, PTZ user (none), strip: https, junk, https -> skipped, mics: Return
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\nhttps://192.168.1.40\nnot an address\nhttps://x\n\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(sb.read('cfg-content'), /POWER_STRIP_/);
+  assert.equal((r.out.match(/not an address the power strip answers on/g) || []).length, 3);
+  assert.match(r.out, /power strip: skipped/);
+});
+
+test('boot_strip_url takes only an address the agent reaches as typed (audit P2-3)', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'es-strip-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fns = path.join(root, 'fns.sh');
+  // The starter without its last line (main "$@"), so its functions can be called alone.
+  fs.writeFileSync(fns, fs.readFileSync(TEMPLATE, 'utf8').trimEnd().split('\n').slice(0, -1).join('\n'));
+  const strip = (typed) => spawnSync('/bin/bash', ['-c', '. "$0"; boot_strip_url "$1"', fns, typed], { encoding: 'utf8' });
+  const { readPowerConfig } = require('../power');
+  // [typed, the address the agent ends up at]
+  for (const [typed, origin] of [
+    ['192.168.1.40', 'http://192.168.1.40'], ['http://10.0.0.5:8080/', 'http://10.0.0.5:8080'],
+    ['192.168.001.007', 'http://192.168.1.7'], ['255.255.255.255:65535', 'http://255.255.255.255:65535'],
+    ['strip.local', 'http://strip.local'], ['dli-2.lan:81', 'http://dli-2.lan:81'],
+  ]) {
+    const r = strip(typed);
+    assert.equal(r.status, 0, typed);
+    assert.equal(readPowerConfig({ POWER_STRIP_URL: r.stdout }).baseUrl, origin, typed);
+  }
+  for (const typed of [
+    '192.168.1.40:99999', '192.168.1.40:65536', '192.168.1.40:0', '999.999.1.1', '192.168.1.256', '1.2.3.4.5',
+    '192.168.1', // the agent would read it as 192.168.0.1
+    '192.168.001.040', '192.168.1.010', // and these as .32 and .8
+    '192.168.1.4O', '0xC0.168.1.1',
+  ]) {
+    const r = strip(typed);
+    assert.equal(r.status, 1, `${typed} -> ${r.stdout}`);
+    assert.equal(r.stdout, '', typed);
+  }
+});
+
+test('mics typed wrong: asked again; a good answer after that is kept', SKIP, (t) => {
+  const sb = sandbox(t);
+  const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\nMic 1;Mic 2\nMic 1,Mic 2\n`);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /use 1 to 4 OBS mic names with commas only/);
+  assert.ok(sb.read('cfg-content').includes('AUDIO_MICS=Mic 1,Mic 2\n'));
+});
+
+test('report room check (update): uploads from the region, bare strip address read as http, mics listed', SKIP, (t) => {
+  const sb = sandbox(t);
+  // The Florence on 2026-12-17: bucket + region but no endpoint, strip typed as a bare IP
+  sb.existingMini('florence-1', { S3_BUCKET: 'es-recordings', S3_REGION: 'us-east-1', POWER_STRIP_URL: '192.168.1.250',
+    POWER_STRIP_USER: 'admin', AUDIO_MICS: 'Mic 1,Mic 2' });
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^uploads: missing: no storage address, recordings stay on this Mini \(tell Anna\)$/m);
+  assert.match(r.out, /bash -s -- --storage ~\/Downloads\/es-r2\.env$/m);
+  assert.match(r.out, /^lights: power strip http:\/\/192\.168\.1\.250$/m);
+  assert.match(r.out, /^mics: Mic 1,Mic 2$/m);
+});
+
+test('report room check (update): nothing set says missing, never blank', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini('bench-9', { POWER_STRIP_URL: 'https://192.168.1.250' });
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^uploads: missing: no upload bucket, recordings stay on this Mini \(tell Anna\)$/m);
+  assert.match(r.out, /^lights: not usable: the power strip address is not an http address \(tell Anna\)$/m);
+  assert.match(r.out, /^mics: Mic 1 to Mic 4 \(the default four\)$/m);
+});
+
+test('report room check: a failed or stopped install says not checked, never on (audit P2-1)', SKIP, (t) => {
+  for (const [mode, agent] of [['rolledback', 'FAILED, ROLLED BACK'], ['stopped', 'STOPPED (nothing changed)']]) {
+    const sb = sandbox(t);
+    sb.existingMini('florence-1', { S3_BUCKET: 'es-recordings', S3_ENDPOINT: 'https://0123abcd.r2.cloudflarestorage.com',
+      S3_ACCESS_KEY_ID: SECRETS.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: SECRETS.S3_SECRET_ACCESS_KEY,
+      POWER_STRIP_URL: '192.168.1.250', POWER_STRIP_USER: 'admin', AUDIO_MICS: 'Mic 1,Mic 2' });
+    sb.set('install-mode', mode);
+    const r = sb.run([], '');
+    assert.ok(r.out.includes(`agent: ${agent}`), r.out);
+    for (const line of ['uploads', 'lights', 'mics']) {
+      assert.match(r.out, new RegExp(`^${line}: not checked \\(the install did not finish\\)$`, 'm'), `${mode} ${line}`);
+    }
+    assert.doesNotMatch(r.out, /NEXT for uploads/);
+  }
+});
+
+test('report room check: uploads says on only with bucket, address and both keys (audit P2-2)', SKIP, (t) => {
+  const base = { S3_BUCKET: 'es-recordings', S3_ENDPOINT: 'https://0123abcd.r2.cloudflarestorage.com' };
+  const id = SECRETS.S3_ACCESS_KEY_ID;
+  const secret = SECRETS.S3_SECRET_ACCESS_KEY;
+  const report = (env) => {
+    const sb = sandbox(t);
+    sb.existingMini('bench-9', env);
+    sb.set('install-mode', 'already');
+    const r = sb.run([], '');
+    assert.equal(r.code, 0, r.out);
+    noSecrets(r.out, 'report');
+    return r.out;
+  };
+  for (const [label, env] of [
+    ['no keys', base],
+    ['no secret', { ...base, S3_ACCESS_KEY_ID: id }],
+    ['no key id', { ...base, S3_SECRET_ACCESS_KEY: secret }],
+    ['empty values', { ...base, S3_ACCESS_KEY_ID: '', S3_SECRET_ACCESS_KEY: '' }],
+  ]) {
+    const out = report(env);
+    assert.match(out, /^uploads: missing: no storage keys, recordings stay on this Mini \(tell Anna\)$/m, label);
+    assert.match(out, /NEXT for uploads/, label);
+  }
+  // The agent takes either spelling of each name (server.js), so the report does too.
+  for (const env of [
+    { ...base, S3_ACCESS_KEY_ID: id, S3_SECRET_ACCESS_KEY: secret },
+    { R2_BUCKET: 'b', R2_ENDPOINT: base.S3_ENDPOINT, R2_ACCESS_KEY_ID: id, R2_SECRET_ACCESS_KEY: secret },
+  ]) assert.match(report(env), /^uploads: on \(0123abcd\.r2\.cloudflarestorage\.com\)$/m);
 });
 
 test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {
@@ -158,6 +331,16 @@ test('update path (existing plist): no code, no questions, no settings file, no 
   assert.match(r.out, /mode: update/);
   assert.match(r.out, /agent: ALREADY INSTALLED/);
   assert.deepEqual(sb.leftovers(), []);
+});
+
+test('update path with the OBS launcher already installed: install.sh is asked to refresh it', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  fs.writeFileSync(path.join(path.dirname(sb.plist), 'com.es.obs-launcher.plist'), '<plist version="1.0"><dict/></plist>\n');
+  sb.set('install-mode', 'already');
+  const r = sb.run([], '');
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--obs-launcher']);
 });
 
 test('a code on a Mini that is already set up is refused before it is sent', SKIP, (t) => {
@@ -241,6 +424,76 @@ test('--dry-run on a new Mini uses no code and passes --dry-run with placeholder
   assert.deepEqual(sb.read('install-argv').trim().split('\n'), ['--dry-run', '--obs-launcher']);
   assert.equal(sb.read('cfg-content'), 'BUILDING_ID=dry-run\nRECORD_CONTROL_KEY=dry-run-placeholder\n');
   assert.match(r.out, /agent: DRY RUN/);
+});
+
+test('a Mini on a newer agent is not taken back: stop before any download, --allow-older for going back on purpose', SKIP, (t) => {
+  // The sandbox release is 2026.12.25-1.
+  const sb = sandbox(t);
+  const dir = path.join(sb.root, 'runtime');
+  fs.mkdirSync(dir);
+  const runs = (version) => {
+    fs.writeFileSync(path.join(dir, 'server.js'), version ? `const AGENT_VERSION = '${version}';\n` : 'no version here\n');
+    sb.existingMini('bench-1', {}, { dir, node: process.execPath });
+    fs.rmSync(path.join(sb.state, 'install-argv'), { force: true });
+    fs.rmSync(path.join(sb.state, 'curl-argv'), { force: true });
+  };
+  for (const newer of ['2026.12.25-2', '2026.12.25-10', '2026.12.28-1', '2027.01.02-1']) {
+    runs(newer);
+    for (const args of [['--no-relay'], ['--no-relay', '--dry-run']]) {
+      const r = sb.run(args);
+      assert.equal(r.code, 1, `${newer}: ${r.out}`);
+      assert.match(r.out, new RegExp(`runs agent ${newer}, newer than this release \\(2026\\.12\\.25-1\\)`));
+      assert.match(r.out, /STOPPED: nothing was changed/);
+      assert.equal(sb.has('install-argv'), false);
+      assert.equal(sb.has('curl-argv'), false, 'nothing is downloaded');
+    }
+    const forced = sb.run(['--no-relay', '--allow-older']);
+    assert.equal(forced.code, 0, forced.out);
+    assert.match(forced.out, new RegExp(`over the newer ${newer} \\(--allow-older\\)`));
+    assert.equal(sb.has('install-argv'), true);
+  }
+  for (const same of ['2026.12.25-1', '2026.12.16-2', '2026.11.09-1']) {
+    runs(same);
+    const r = sb.run(['--no-relay']);
+    assert.equal(r.code, 0, `${same}: ${r.out}`);
+    assert.doesNotMatch(r.out, /newer|not checked \(it could not/);
+  }
+  runs('');
+  const unread = sb.run(['--no-relay']);
+  assert.equal(unread.code, 0, unread.out);
+  assert.match(unread.out, /installed version: not checked/);
+});
+
+test('--list-obs-backups and --restore-obs go to install.sh alone: no code, no questions, no relay', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.cert();
+  for (const args of [['--list-obs-backups'], ['--restore-obs'], ['--restore-obs', '/Users/x/es-backups/mini-1']]) {
+    const r = sb.run(args);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(sb.read('install-argv').trim().split('\n'), args);
+    assert.equal(sb.has('relay-env'), false, 'the relay is not touched');
+    assert.equal(sb.has('enroll-body'), false);
+  }
+  sb.set('install-mode', 'stopped');
+  assert.equal(sb.run(['--restore-obs']).code, 1, 'the installer\'s exit code is the starter\'s');
+  fs.rmSync(path.join(sb.state, 'install-argv'));
+  for (const extra of [['--code', CODE], ['--rollback'], ['--storage', 'x.env'], ['--dry-run'], ['--check'],
+    ['--remote-login', 'a@example.com'], ['--list-obs-backups']]) {
+    const r = sb.run(['--restore-obs', ...extra]);
+    assert.equal(r.code, 1, `${extra}: ${r.out}`);
+    assert.equal(sb.has('install-argv'), false, `${extra}: install.sh is not run`);
+    noSecrets(r.out, 'output');
+  }
+});
+
+test('--restore-obs on a Mini with no agent stops before anything is installed or downloaded', SKIP, (t) => {
+  const sb = sandbox(t, { fresh: true });
+  const r = sb.run(['--restore-obs']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /no saved OBS settings on it/);
+  assert.equal(sb.has('install-argv'), false);
+  assert.deepEqual(sb.calls(), []);
 });
 
 test('--rollback passes through (with a folder) and skips the relay', SKIP, (t) => {
@@ -335,9 +588,11 @@ test('test hooks are honoured only with ES_BOOT_TEST=1', () => {
   const s = fs.readFileSync(TEMPLATE, 'utf8').split('\n');
   const guard = s.findIndex((l) => l.includes('if [ "${ES_BOOT_TEST:-}" = "1" ]; then'));
   assert.ok(guard > 0);
-  for (const hook of ['ES_BOOT_TTY', 'ES_BOOT_API']) {
+  const end = s.findIndex((l, i) => i > guard && l === '  fi');
+  assert.ok(end > guard, 'the guard closes');
+  for (const hook of ['ES_BOOT_TTY', 'ES_BOOT_API', 'ES_BOOT_TOOL_DIR', 'ES_BOOT_OBS_APP', 'ES_BOOT_SYS_PLUGINS', 'ES_BOOT_NDI_DIR']) {
     const uses = s.map((l, i) => (l.includes(hook) && !l.trim().startsWith('#') ? i : -1)).filter((i) => i >= 0);
-    assert.ok(uses.length > 0 && uses.every((i) => i > guard && i < guard + 5), `${hook} only inside the guard`);
+    assert.ok(uses.length > 0 && uses.every((i) => i > guard && i < end), `${hook} only inside the guard`);
   }
 });
 
@@ -409,3 +664,99 @@ test('--dry-run with a certificate waiting leaves HOME as it was: no relay kit i
   assert.deepEqual(sb.leftovers(), []);
 });
 
+// ---------- storage address (28 Dec 2026: Cloudflare R2; Amazon is suspended) ----------
+const R2 = 'https://0123abcd.r2.cloudflarestorage.com';
+const STORAGE_FILE = [`S3_ENDPOINT=${R2}`, 'S3_BUCKET=es-session-captures', 'S3_ACCESS_KEY_ID=TEST-KEY-r2id',
+  'S3_SECRET_ACCESS_KEY=TEST-KEY-r2secret', ''].join('\n');
+const storageFile = (sb, text = STORAGE_FILE) => { const f = path.join(sb.root, 'es-r2.env'); fs.writeFileSync(f, text); return f; };
+
+test('the starter asks the cloud for the storage address and takes an R2 one', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: R2, S3_REGION: 'auto' }));
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(sb.read('enroll-body')).accepts, ['S3_ENDPOINT']);
+  assert.ok(sb.read('cfg-content').includes(`S3_ENDPOINT=${R2}\n`));
+  assert.match(r.out, /uploads: storage address received/);
+  assert.ok(!sb.read('cfg-content').includes('amazonaws'));
+});
+
+test('a storage address that is not https R2 is left out, and the install goes on', SKIP, (t) => {
+  for (const bad of ['https://evil.example.com', 'http://0123abcd.r2.cloudflarestorage.com', `${R2}/bucket`,
+    'https://user@0123abcd.r2.cloudflarestorage.com', 'https://0123abcd.r2.cloudflarestorage.com.evil.com',
+    'https://s3.us-east-1.amazonaws.com']) {
+    const sb = sandbox(t);
+    sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: bad }));
+    const r = sb.run(['--code', CODE]);
+    assert.equal(r.code, 0, `${bad}: ${r.out}`);
+    assert.ok(!sb.read('cfg-content').includes('S3_ENDPOINT'), bad);
+    assert.match(r.out, /not a Cloudflare R2 address, so it was left out/, bad);
+  }
+  const sb = sandbox(t);
+  sb.set('enroll-response.json', enrollResponse({ S3_ENDPOINT: `${R2}\nNODE_OPTIONS=x` }));
+  const r = sb.run(['--code', CODE]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /setting S3_ENDPOINT has a line break/);
+  assert.ok(!sb.has('install-argv'));
+});
+
+test('--storage wins over the cloud on a new Mini, and needs no code on a set-up one', SKIP, (t) => {
+  const fresh = sandbox(t);
+  const r = fresh.run(['--code', CODE, '--storage', storageFile(fresh)]);
+  assert.equal(r.code, 0, r.out);
+  const cfg = fresh.read('cfg-content');
+  for (const line of [`S3_ENDPOINT=${R2}`, 'S3_BUCKET=es-session-captures', 'S3_REGION=auto', 'AWS_ROLE_ARN=',
+    'S3_ACCESS_KEY_ID=TEST-KEY-r2id']) assert.ok(cfg.split('\n').includes(line), line);
+  assert.equal(cfg.match(/^S3_BUCKET=/gm).length, 1, 'the cloud bucket is replaced, not kept beside it');
+  assert.ok(!cfg.includes('es-recordings') && !r.out.includes('TEST-KEY-r2'));
+
+  const mini = sandbox(t);
+  mini.existingMini();
+  const u = mini.run(['--storage', storageFile(mini)]);
+  assert.equal(u.code, 0, u.out);
+  assert.equal(mini.read('cfg-mode').trim(), '600');
+  assert.ok(mini.read('cfg-content').includes(`S3_ENDPOINT=${R2}\n`));
+  assert.ok(!mini.has('enroll-body'), 'no code, no call');
+  assert.deepEqual(mini.leftovers(), []);
+});
+
+test('a wrong storage file stops before the code is used', SKIP, (t) => {
+  for (const [text, why] of [
+    ['S3_BUCKET=b\n', /S3_ENDPOINT is missing/],
+    [STORAGE_FILE.replace(R2, 'https://s3.us-east-1.amazonaws.com'), /not a Cloudflare R2 address/],
+    [`${STORAGE_FILE}NODE_OPTIONS=x\n`, /not a storage setting/],
+  ]) {
+    const sb = sandbox(t);
+    const r = sb.run(['--code', CODE, '--storage', storageFile(sb, text)]);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, why);
+    assert.match(r.out, /nothing was changed/);
+    assert.ok(!sb.has('enroll-body') && !sb.has('install-argv'));
+    assert.ok(!r.out.includes('TEST-KEY-r2'));
+  }
+});
+
+test('an agent file that cannot be opened reads not checked, never a silent stop', SKIP, (t) => {
+  const sb = sandbox(t);
+  const dir = path.join(sb.home, 'agent');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'server.js'), "const AGENT_VERSION = '2026.12.01-1';\n");
+  sb.existingMini('bench-1', {}, { dir, node: process.execPath });
+  // What macOS folder privacy does: the file lists as readable and cannot be opened.
+  fs.writeFileSync(path.join(sb.bin, 'sed'), '#!/bin/sh\nfor a in "$@"; do case "$a" in */server.js) echo "sed: Operation not permitted" >&2; exit 1 ;; esac; done\nexec /usr/bin/sed "$@"\n', { mode: 0o755 });
+  const r = sb.run(['--no-relay']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /installed version: not checked/);
+  assert.ok(sb.has('install-argv'), 'the update goes on');
+});
+
+test('the ps snapshots hold this test run\'s own processes and no others', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.set('install-mode', 'already');
+  // Started and left behind at once, so it is not one of this run's processes. Ends by itself.
+  spawnSync('/bin/bash', ['-c', '(exec -a es-test-stranger sleep 15 </dev/null >/dev/null 2>&1 &)'], { stdio: 'ignore' });
+  assert.equal(sb.run(['--no-relay']).code, 0);
+  assert.match(sb.allPs(), /install\.sh/, 'the snapshot is not empty');
+  assert.doesNotMatch(sb.allPs(), /es-test-stranger/);
+});

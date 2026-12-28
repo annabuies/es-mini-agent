@@ -101,6 +101,29 @@ function pkg() {
 }
 
 const SHIMS = {
+  // Never the real ones: sudo only records and runs the other shims or plain file commands.
+  sudo: `#!/bin/sh
+echo "sudo $*" >> "$FAKE_STATE/calls.log"
+[ "$1" = -n ] && shift
+[ -f "$FAKE_STATE/no-sudo" ] && exit 1
+exec "$@"
+`,
+  chown: `#!/bin/sh
+echo "chown $*" >> "$FAKE_STATE/calls.log"
+`,
+  chflags: `#!/bin/sh
+echo "chflags $*" >> "$FAKE_STATE/calls.log"
+[ "$1" = uchg ] && echo "$2" >> "$FAKE_STATE/locked"
+exit 0
+`,
+  ls: `#!/bin/sh
+if [ "$1" = -lO ]; then
+  [ -e "$2" ] || exit 1
+  if grep -Fx -- "$2" "$FAKE_STATE/locked" >/dev/null 2>&1; then echo "-rw-r--r-- 1 root staff uchg 0 $2"; else echo "-rw-r--r-- 1 room staff - 0 $2"; fi
+  exit 0
+fi
+exec /bin/ls "$@"
+`,
   launchctl: `#!/bin/sh
 S="$FAKE_STATE"; echo "launchctl $*" >> "$S/calls.log"
 case "$1" in
@@ -126,6 +149,7 @@ esac
 exit 0
 `,
   pgrep: `#!/bin/sh
+if [ "$1" = -x ]; then [ -f "$FAKE_STATE/obs-open" ] && echo 4242 && exit 0; exit 1; fi
 [ -f "$FAKE_STATE/loaded" ] && cat "$FAKE_STATE/pid" && exit 0
 exit 1
 `,
@@ -227,7 +251,7 @@ async function sandbox({ fresh = false, unreadableOld = false } = {}) {
   const baseEnv = {
     HOME: home, TMPDIR: tmp, FAKE_STATE: stateDir,
     PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    ES_MINI_TOOL_DIRS: bin, ES_MINI_OBS_APP: obsApp,
+    ES_MINI_TOOL_DIRS: bin, ES_MINI_OBS_APP: obsApp, ES_MINI_SYS_ROOT: path.join(root, 'sys'),
     ES_MINI_READBACK_TIMEOUT: '4', ES_MINI_SETTLE_S: '1', ES_MINI_MIN_FREE_GIB: '1',
   };
   function run(script, args = [], env = {}) {
@@ -526,6 +550,31 @@ test('(d) fail-before: v1 keeps no backup and has no --rollback; v2 --rollback r
   } finally { await sb.close(); }
 });
 
+// Audit r2 N1: the plist is the same in both releases, only the script changed.
+test('(d) v2 --rollback puts the earlier OBS launcher back when only its script changed', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const support = path.join(sb.home, 'Library', 'Application Support', 'es-mini-agent');
+    const script = path.join(support, 'obs-launcher.sh');
+    const la = path.join(sb.home, 'Library', 'LaunchAgents', 'com.es.obs-launcher.plist');
+    const old = '#!/bin/bash\n# the launcher of the release before\nexit 0\n';
+    fs.mkdirSync(support, { recursive: true });
+    fs.writeFileSync(script, old, { mode: 0o755 });
+    fs.writeFileSync(la, fs.readFileSync(path.join(projectDir, 'com.es.obs-launcher.plist'), 'utf8').replaceAll('__LAUNCHER_DIR__', support));
+    const plist = fs.readFileSync(la, 'utf8');
+    const r1 = await sb.run(V2, ['--local', '--yes', '--obs-launcher']);
+    assert.equal(r1.code, 0, r1.out);
+    assert.equal(fs.readFileSync(la, 'utf8'), plist, 'this release leaves the plist as it was');
+    assert.notEqual(fs.readFileSync(script, 'utf8'), old);
+    const r2 = await sb.run(V2, ['--rollback', '--yes'], {});
+    assert.equal(r2.code, 0, r2.out);
+    assert.match(r2.out, /the earlier OBS launcher is back/);
+    assert.equal(fs.readFileSync(script, 'utf8'), old);
+    assert.ok(fs.statSync(script).mode & 0o100, 'still runs');
+    assert.deepEqual(fs.readdirSync(support).filter((n) => n.includes('.es-new.')), []);
+  } finally { await sb.close(); }
+});
+
 test('(d) v2 --rollback refuses while recording', SKIP, async () => {
   const sb = await sandbox();
   try {
@@ -703,6 +752,25 @@ test('v2 --obs-launcher installs the launcher from the new runtime into Applicat
   } finally { await sb.close(); }
 });
 
+// Audit r1 F4. --local packages HEAD: the pinned 20230f2 package has no boot files. The report
+// always prints both labels, so their values are what show the two steps ran.
+test('v2 --obs-launcher runs the boot cleanup and locks the reopen lists', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const lists = [
+      path.join(sb.home, 'Library', 'Preferences', 'ByHost', 'com.apple.loginwindow.ABC.plist'),
+      path.join(sb.home, 'Library', 'Group Containers', 'group.com.apple.loginwindow.persistent-apps', 'persistantApps'),
+    ];
+    for (const f of lists) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'apps'); }
+    const r = await sb.run(V2, ['--local', '--yes', '--obs-launcher']);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /obs boot cleanup: on/);
+    assert.match(r.out, /reopen lists: old: locked; macOS 27: locked/);
+    assert.match(r.calls, /launchctl bootstrap system /);
+    for (const f of lists) assert.equal(fs.readFileSync(f, 'utf8'), '');
+  } finally { await sb.close(); }
+});
+
 test('v2 key rotation via ES_MINI_CONFIG: guards use the running key, readback uses the new one; neither is printed', SKIP, async () => {
   const sb = await sandbox();
   try {
@@ -740,3 +808,200 @@ test('v2 same-version --set on a hand-installed runtime (no update-state.json) s
 });
 
 test.after(() => { if (PKG) fs.rmSync(PKG.dir, { recursive: true, force: true }); });
+
+// ---------------------------------------------------------------- restore OBS (A4)
+
+const STREAM_KEY = 'stream-key-fixture-5150';
+const WS_PASSWORD = 'obs-ws-fixture-2112';
+
+// An installed Mini whose OBS settings are as wanted, saved by an ordinary install run.
+async function savedRoom() {
+  const sb = await sandbox();
+  const obs = (rel) => path.join(sb.obsSettings, ...rel.split('/'));
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(obs(rel)), { recursive: true }); fs.writeFileSync(obs(rel), text); };
+  put('global.ini', 'profile=Studio\n');
+  put('basic/profiles/Studio/service.json', `{"key":"${STREAM_KEY}"}`);
+  put('plugin_config/obs-websocket/config.json', `{"server_password":"${WS_PASSWORD}"}`);
+  put('basic/scenes/My Room.json', '{"scenes":["good"]}');
+  put('plugins/distroav.plugin/binary', 'plugin v1');
+  const r = await sb.run(V2, ['--yes'], sb.v2env());
+  assert.equal(r.code, 0, r.out);
+  const bk = path.join(sb.backups, fs.readdirSync(sb.backups)[0]);
+  const read = (rel) => fs.readFileSync(obs(rel), 'utf8');
+  const restore = (args = [], env = {}) => sb.run(V2, ['--restore-obs', ...args, '--yes'], env);
+  return { sb, bk, put, read, restore, obs };
+}
+const saves = (sb) => fs.readdirSync(sb.backups).filter((n) => n.startsWith('obs-')).map((n) => path.join(sb.backups, n));
+function quiet(out) {
+  assert.ok(!out.includes(STREAM_KEY), 'output leaks the stream key');
+  assert.ok(!out.includes(WS_PASSWORD), 'output leaks the OBS password');
+  noSecrets(out);
+}
+
+test('running the line again on a set-up Mini saves the finished OBS settings (same version, with the launcher)', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, put } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["finished"]}');
+    await new Promise((done) => setTimeout(done, 1100)); // backups are named by the second
+    const r = await sb.run(V2, ['--yes', '--obs-launcher'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: SUCCESS$/m);
+    assert.match(r.out, /^OBS settings backup: copied and verified$/m);
+    const newest = fs.readdirSync(sb.backups).filter((n) => n.startsWith('mini-')).sort().pop();
+    assert.equal(fs.readFileSync(path.join(sb.backups, newest, 'obs-studio', 'basic', 'scenes', 'My Room.json'), 'utf8'), '{"scenes":["finished"]}');
+    quiet(r.out);
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs puts the saved settings back, saves the current ones first, deletes nothing, leaves plugins', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, put, read, restore, obs } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+    put('basic/profiles/Studio/service.json', '{"key":""}');
+    put('plugins/distroav.plugin/binary', 'plugin v2');
+    put('basic/scenes/Added later.json', '{}');
+    fs.rmSync(obs('global.ini'));
+
+    const list = await sb.run(V2, ['--list-obs-backups'], {});
+    assert.equal(list.code, 0, list.out);
+    assert.ok(list.out.includes(bk), list.out);
+    assert.match(list.out, /room bench-1 · settings check: ok$/m);
+    quiet(list.out);
+
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: RESTORED$/m);
+    assert.equal(read('basic/scenes/My Room.json'), '{"scenes":["good"]}');
+    assert.equal(read('basic/profiles/Studio/service.json'), `{"key":"${STREAM_KEY}"}`);
+    assert.equal(read('global.ini'), 'profile=Studio\n');
+    assert.equal(read('plugins/distroav.plugin/binary'), 'plugin v2', 'a plugin is a program, not a setting');
+    assert.equal(read('basic/scenes/Added later.json'), '{}', 'nothing is deleted');
+    quiet(r.out);
+    assert.doesNotMatch(r.calls, /launchctl (un)?load/, 'the agent and the launcher are not touched');
+
+    // The settings from just before are kept, and the same command puts them back.
+    const [save] = saves(sb);
+    assert.equal(fs.statSync(save).mode & 0o777, 0o700);
+    assert.equal(fs.readFileSync(path.join(save, 'obs-studio', 'basic', 'scenes', 'My Room.json'), 'utf8'), '{"scenes":["changed by hand"]}');
+    assert.ok(r.out.includes(save), r.out);
+    await new Promise((done) => setTimeout(done, 1100)); // the next save is named by the second
+    const back = await restore([save]);
+    assert.equal(back.code, 0, back.out);
+    assert.equal(read('basic/scenes/My Room.json'), '{"scenes":["changed by hand"]}');
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs changes nothing while recording, paused, uploading, OBS open, or with a damaged backup', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, put, restore } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+    const before = treeHash(sb.obsSettings);
+    const refused = async (why) => {
+      const r = await restore();
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, why);
+      assert.equal(treeHash(sb.obsSettings), before, `${why}: settings untouched`);
+      assert.deepEqual(saves(sb), []);
+      quiet(r.out);
+    };
+    sb.state.recording = true; await refused(/RECORDING/); sb.state.recording = false;
+    sb.state.paused = true; await refused(/PAUSED/); sb.state.paused = false;
+    sb.state.uploads = { queued: 2, active: null, proxies_pending: 0 }; await refused(/upload/); sb.state.uploads = { queued: 0, active: null, proxies_pending: 0 };
+    const open = path.join(sb.stateDir, 'obs-open');
+    fs.writeFileSync(open, ''); await refused(/OBS is open/); fs.rmSync(open);
+    fs.writeFileSync(path.join(bk, 'obs-studio', 'global.ini'), 'tampered\n');
+    await refused(/no verified OBS settings/);
+    const list = await sb.run(V2, ['--list-obs-backups'], {});
+    assert.match(list.out, /settings check: damaged$/m, list.out);
+  } finally { await sb.close(); }
+});
+
+// cp, as the restore uses it, with a look around while the first files are being put back.
+const CP_SHIM = `#!/bin/bash
+for last; do :; done
+case "$last" in *.es-new.*)
+  S="$FAKE_STATE"
+  ls "$HOME/Library/Application Support/es-mini-agent/obs-launcher.lock" > "$S/lock-seen" 2>/dev/null
+  echo "$PPID" > "$S/installer-pid"
+  if [ -f "$S/run-launcher" ] && [ ! -f "$S/launcher-rc" ]; then
+    ES_OBS_STARTUP_WAIT_S=0 ES_OBS_AUDIO_WAIT_S=0 ES_OBS_AUDIO_DEVICES= /bin/bash "$(cat "$S/run-launcher")" --recover > "$S/launcher.log" 2>&1
+    echo $? > "$S/launcher-rc"
+  fi
+  [ -f "$S/obs-opens-mid-copy" ] && : > "$S/obs-open"
+  [ -f "$S/cp-fails" ] && exit 1
+  ;;
+esac
+exec /bin/cp "$@"
+`;
+async function watchedRoom() {
+  const room = await savedRoom();
+  const { sb } = room;
+  fs.writeFileSync(path.join(sb.bin, 'cp'), CP_SHIM, { mode: 0o755 });
+  // The launcher opens OBS with \`open\`: never the real one in a test.
+  fs.writeFileSync(path.join(sb.bin, 'open'), '#!/bin/sh\n[ "$1" = -Ra ] && exit 0\necho "open $*" >> "$FAKE_STATE/opened"\n', { mode: 0o755 });
+  const lock = path.join(sb.home, 'Library', 'Application Support', 'es-mini-agent', 'obs-launcher.lock');
+  const flag = (name, text = '') => fs.writeFileSync(path.join(sb.stateDir, name), text);
+  const state = (name) => fs.readFileSync(path.join(sb.stateDir, name), 'utf8').trim();
+  room.put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+  return { ...room, lock, flag, state };
+}
+
+test('--restore-obs holds the launcher\'s lock, so a recover run during the copy opens nothing', SKIP, async () => {
+  const { sb, lock, flag, state, restore } = await watchedRoom();
+  try {
+    fs.mkdirSync(path.join(lock, '999999'), { recursive: true });   // left by a run that died
+    flag('run-launcher', path.join(projectDir, 'obs-launcher.sh'));
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: RESTORED$/m);
+    assert.equal(state('lock-seen'), state('installer-pid'), 'the only holder is the restore');
+    assert.equal(state('launcher-rc'), '3', state('launcher.log'));
+    assert.ok(!fs.existsSync(path.join(sb.stateDir, 'opened')), 'OBS was not opened');
+    assert.ok(!fs.existsSync(lock), 'the lock is let go');
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs does not say RESTORED when OBS was opened during the copy', SKIP, async () => {
+  const { sb, bk, lock, flag, restore } = await watchedRoom();
+  try {
+    flag('obs-opens-mid-copy');
+    const r = await restore();
+    assert.equal(r.code, 1, r.out);
+    assert.doesNotMatch(r.out, /^result: RESTORED$/m);
+    assert.match(r.out, /OBS was opened while the settings were being put back/);
+    assert.ok(r.out.includes(`bash -s -- --restore-obs "${bk}"`), r.out);
+    assert.ok(!fs.existsSync(lock));
+    quiet(r.out);
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs that stops part way prints the whole line that puts the earlier settings back', SKIP, async () => {
+  const { sb, lock, flag, restore } = await watchedRoom();
+  try {
+    flag('cp-fails');
+    const r = await restore();
+    assert.equal(r.code, 1, r.out);
+    const [save] = saves(sb);
+    assert.ok(r.out.includes(`curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs "${save}"`), r.out);
+    assert.ok(!fs.existsSync(lock));
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs with no folder shows the copies with their dates and warns that the newest may be wrong', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, restore } = room;
+  try {
+    const listed = new RegExp(`^${bk}  saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC · room bench-1 · settings check: ok$`, 'm');
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, listed);
+    assert.match(r.out, /a copy saved after OBS was already wrong is wrong too/);
+    await new Promise((done) => setTimeout(done, 1100));
+    const named = await restore([bk]);
+    assert.equal(named.code, 0, named.out);
+    assert.doesNotMatch(named.out, listed, 'a named folder needs no list');
+  } finally { await sb.close(); }
+});

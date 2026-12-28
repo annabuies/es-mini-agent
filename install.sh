@@ -36,7 +36,11 @@
 #   --dry-run         do steps 1-4 and print the plan; write nothing
 #   --rollback [dir]  restore the newest (or given) ~/es-backups/mini-* plist and read back
 #   --obs-launcher    also install/refresh the OBS login launcher
-#   --yes             do not ask before the swap
+#   --list-obs-backups  the saved OBS settings: folder, room, whether each copy checks out
+#   --restore-obs [dir]  put saved OBS settings back (default: the newest install backup that
+#                     checks out). OBS closed, nothing recording or uploading. The settings
+#                     from just before are saved first; nothing is deleted; plugins stay.
+#   --yes             do not ask before the swap (or the restore)
 #   --advise-only     continue even if Homebrew, OBS, its plugins or disk space are missing
 #   --agent-down-ok   continue when a plist exists but the agent does not answer (Anna only)
 #   --local           bench only: package this checkout's HEAD and install it (no network)
@@ -67,10 +71,11 @@ WARNINGS=""
 CR="$(printf '\r')"; NL='
 '
 
-usage() { sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 # ---------- arguments ----------
 DRY_RUN=0; ROLLBACK=0; ROLLBACK_DIR=""; INSTALL_OBS_LAUNCHER=0; YES=0; LOCAL=0
+OBS_LIST=0; OBS_RESTORE=0; OBS_RESTORE_DIR=""
 ADVISE_ONLY=0; AGENT_DOWN_OK=0
 SET_LINES=""          # newline-separated KEY=VALUE (no arrays: bash 3.2 + set -u)
 add_set() {
@@ -92,6 +97,10 @@ while [ $# -gt 0 ]; do
       ROLLBACK=1
       if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then ROLLBACK_DIR="$2"; shift; fi ;;
     --obs-launcher) INSTALL_OBS_LAUNCHER=1 ;;
+    --list-obs-backups) OBS_LIST=1 ;;
+    --restore-obs)
+      OBS_RESTORE=1
+      if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then OBS_RESTORE_DIR="$2"; shift; fi ;;
     --yes) YES=1 ;;
     --local) LOCAL=1 ;;
     --advise-only) ADVISE_ONLY=1 ;;
@@ -129,7 +138,11 @@ if [ -n "$SELF" ] && [ -f "$SELF" ]; then SCRIPT_DIR="$(cd "$(dirname "$SELF")" 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/es-mini-install.XXXXXX")"
 chmod 700 "$WORK"
-cleanup() { rm -rf "$WORK"; }
+OBS_LOCK=""
+cleanup() {
+  rm -rf "$WORK"
+  [ -z "$OBS_LOCK" ] || rmdir "${OBS_LOCK:?}/${$:?}" "${OBS_LOCK:?}" 2>/dev/null || true
+}
 trap cleanup EXIT
 
 # ---------- small node helpers (values never printed) ----------
@@ -389,10 +402,16 @@ do_rollback() {   # $1 backup dir, $2 = "auto" when called after a failed instal
   [ -r "$ed/agent.error.log" ] && eoff="$(size_of "$ed/agent.error.log")"
   reload_agent
   cp -p "$bk/com.es.mini-agent.plist" "$PL"; chmod 600 "$PL"
+  # The script is compared on its own: a release can change it and leave its plist as it was.
+  # A new file and a rename, so a launcher that is running keeps the one it started with.
+  if [ -f "$bk/obs-launcher.sh" ] && ! cmp -s "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh"; then
+    if cp -p "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh.es-new.$$" && mv -f "$APP_SUPPORT/obs-launcher.sh.es-new.$$" "$APP_SUPPORT/obs-launcher.sh"; then
+      ok "rollback: the earlier OBS launcher is back"
+    else warn "rollback: could not put the earlier OBS launcher back; copy it by hand from $bk/obs-launcher.sh"; fi
+  fi
   if [ -f "$bk/com.es.obs-launcher.plist" ] && ! cmp -s "$bk/com.es.obs-launcher.plist" "$OBS_PL"; then
     launchctl unload "$OBS_PL" >/dev/null 2>&1 || true
     cp -p "$bk/com.es.obs-launcher.plist" "$OBS_PL"
-    [ -f "$bk/obs-launcher.sh" ] && cp -p "$bk/obs-launcher.sh" "$APP_SUPPORT/obs-launcher.sh"
     launchctl load "$OBS_PL" || warn "could not reload com.es.obs-launcher"
   fi
   launchctl load "$PL" || { err "rollback: launchctl load failed"; return 1; }
@@ -412,6 +431,181 @@ confirm() {
   IFS= read -r ans < /dev/tty || true
   [ "$ans" = "yes" ] || die "not confirmed (you typed something other than yes)."
 }
+
+# ---------- saved OBS settings ----------
+# A backup folder holds obs-studio/ and obs-studio.sha256. Install runs write them to
+# mini-<UTC>/; a restore first writes the current ones to obs-<UTC>/, which --rollback never
+# picks. Only settings are copied back: plugins are programs, and an older copy of one must
+# not replace a newer one. File contents are never printed (stream key, OBS password).
+obs_sums() {   # <settings folder>: hashes of every settings file, logs and crash marks left out
+  (cd "$1" && find . -type f ! -path './logs/*' ! -path './crashes/*' ! -path './.sentinel/*' ! -path './profiler_data/*' -exec shasum -a 256 {} + | sort -k2)
+}
+obs_wanted() { awk 'substr($0, 67, 10) != "./plugins/"' "$1"; }   # "<64 hex>  ./path"
+obs_checks_out() {   # <backup folder>: every settings file is there and matches its hash
+  local list
+  [ -f "$1/obs-studio.sha256" ] && [ -d "$1/obs-studio" ] || return 1
+  list="$(obs_wanted "$1/obs-studio.sha256")" || return 1
+  [ -n "$list" ] || return 1
+  printf '%s\n' "$list" | (cd "$1/obs-studio" && shasum -a 256 -c - >/dev/null 2>&1)
+}
+backup_room() {   # <backup folder>
+  local r=""
+  if [ -f "$1/com.es.mini-agent.plist" ]; then r="$("$PB" -c 'Print :EnvironmentVariables:BUILDING_ID' "$1/com.es.mini-agent.plist" 2>/dev/null || true)"
+  elif [ -f "$1/room.txt" ]; then r="$(head -1 "$1/room.txt")"; fi
+  printf '%s' "${r:-unknown}"
+}
+backup_date() {   # <backup folder>: the UTC time in its name
+  local n="${1##*/}"
+  n="${n#*-}"
+  if [[ "$n" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})[0-9]{2}Z$ ]]; then
+    printf '%s-%s-%s %s:%s UTC' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"
+  else printf 'unknown'; fi
+}
+list_obs_backups() {
+  local d n=0 state
+  for d in "$BACKUPS"/mini-* "$BACKUPS"/obs-*; do
+    [ -f "$d/obs-studio.sha256" ] || continue
+    if obs_checks_out "$d"; then state=ok; else state=damaged; fi
+    printf '%s  saved %s · room %s · settings check: %s\n' "$d" "$(backup_date "$d")" "$(backup_room "$d")" "$state"
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || printf 'No saved OBS settings on this Mini. Each install or update of a set-up Mini saves a copy.\n'
+}
+newest_obs_backup() {
+  local d best=""
+  for d in "$BACKUPS"/mini-*; do
+    if obs_checks_out "$d"; then best="$d"; fi
+  done
+  [ -n "$best" ] && printf '%s' "$best"
+}
+obs_running() { pgrep -x OBS >/dev/null 2>&1 || pgrep -x obs >/dev/null 2>&1; }
+# Anything that could be writing the settings, or about to open OBS.
+obs_closed_or_die() {
+  local p held busy=""
+  if obs_running; then
+    die "OBS is open. Quit OBS (OBS > Quit OBS), then run this again."
+  fi
+  p="$(launchd_pid com.es.obs-launcher)"
+  [[ ! "$p" =~ ^[0-9]+$ ]] || busy=1
+  for held in "$APP_SUPPORT/obs-launcher.lock"/*; do   # a --recover run the agent started
+    p="${held##*/}"
+    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" != "$$" ] && kill -0 "$p" 2>/dev/null; then busy=1; fi
+  done
+  [ -z "$busy" ] || die "the OBS launcher is still at work and may open OBS. Wait two minutes, quit OBS if it opened, then run this again."
+}
+# The launcher's own lock, held for the restore, so no login run or obs_recover opens OBS
+# while the files change. Let go on every exit; a dead holder's entry is cleared first.
+take_obs_lock() {
+  local lock="$APP_SUPPORT/obs-launcher.lock" held
+  mkdir -p "$lock"
+  for held in "$lock"/*; do
+    held="${held##*/}"
+    if [[ "$held" =~ ^[0-9]+$ ]] && ! kill -0 "$held" 2>/dev/null; then rmdir "${lock:?}/${held:?}" 2>/dev/null || true; fi
+  done
+  mkdir "$lock/$$" || die "could not take the OBS launcher's lock, so nothing was replaced"
+  OBS_LOCK="$lock"
+}
+read_agent_access() {   # PORT, RCK and node from the live plist, for the busy guard
+  PORT=8787; RCK=""
+  if [ -f "$PL" ]; then
+    PORT="$("$PB" -c 'Print :EnvironmentVariables:PORT' "$PL" 2>/dev/null || echo 8787)"
+    RCK="$("$PB" -c 'Print :EnvironmentVariables:RECORD_CONTROL_KEY' "$PL" 2>/dev/null || true)"
+  fi
+  NODE_BIN="$(find_node "$("$PB" -c 'Print :ProgramArguments:0' "$PL" 2>/dev/null || true)" || true)"
+  [ -n "$NODE_BIN" ] || die "Node 22+ not found (needed to ask the agent whether it is busy)"
+}
+RESTORE_SAVE=""
+RESTORE_LINE='curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs'
+restore_failed() {   # files have started to change: say how to get the saved ones back
+  err "$1"
+  printf '\n%s%sSTOPPED PART WAY: the OBS settings are mixed. Do not open OBS.%s Put the earlier ones back with:\n  %s "%s"\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_LINE" "$RESTORE_SAVE" 1>&2
+  exit 1
+}
+do_restore_obs() {
+  local bk="$OBS_RESTORE_DIR" save room here rel n=0 line want
+  [ -n "$bk" ] || bk="$(newest_obs_backup || true)"
+  [ -n "$bk" ] || die "there are no verified OBS settings to put back under $BACKUPS (see --list-obs-backups)"
+  bk="${bk%/}"
+  obs_checks_out "$bk" || die "$bk has no verified OBS settings (missing or changed files); not using it (see --list-obs-backups)"
+  read_agent_access
+  guard_busy "restore OBS"
+  obs_closed_or_die
+  room="$(backup_room "$bk")"
+  here="$("$PB" -c 'Print :EnvironmentVariables:BUILDING_ID' "$PL" 2>/dev/null || true)"
+  if [ -n "$here" ] && [ "$room" != "$here" ]; then
+    warn "this copy is from room $room and this Mini is room $here: it brings that room's cameras and stream settings"
+  fi
+  local older="If OBS was already wrong when this copy was saved, do not use it: name an older folder."
+  if [ -z "$OBS_RESTORE_DIR" ]; then
+    info "saved OBS settings on this Mini (with no folder named, the newest install copy that checks out is used):"
+    list_obs_backups
+    warn "a copy saved after OBS was already wrong is wrong too. If that can be so, name an older folder after --restore-obs"
+  fi
+  info "OBS settings to put back: $bk (saved $(backup_date "$bk"), room $room)"
+  if [ "$YES" = 0 ]; then
+    confirm "Replace the OBS settings on this Mini with this copy? $older"
+    guard_busy "restore OBS"   # again: the answer can take a while
+  fi
+  take_obs_lock
+  obs_closed_or_die   # with the lock held, so no launcher run can start behind this check
+
+  save="$BACKUPS/obs-$TS"
+  mkdir -p "$BACKUPS"; chmod 700 "$BACKUPS"
+  mkdir "$save" || die "backup folder already exists: $save (wait a second, then run this again)"
+  chmod 700 "$save"
+  mkdir "$save/obs-studio"
+  [ -z "$here" ] || printf '%s\n' "$here" > "$save/room.txt"
+  : > "$save/obs-studio.sha256"
+  if [ -d "$OBS_SETTINGS" ]; then
+    obs_sums "$OBS_SETTINGS" > "$WORK/now.sha256" || die "could not read the current OBS settings, so nothing was replaced"
+    obs_wanted "$WORK/now.sha256" > "$save/obs-studio.sha256"
+    while IFS= read -r line; do
+      rel="${line#*  ./}"
+      mkdir -p "$(dirname "$save/obs-studio/$rel")"
+      cp -p "$OBS_SETTINGS/$rel" "$save/obs-studio/$rel" || die "could not save a current settings file; nothing was replaced"
+    done < "$save/obs-studio.sha256"
+    [ ! -s "$save/obs-studio.sha256" ] || obs_checks_out "$save" || die "the copy of the current settings does not verify; nothing was replaced"
+  fi
+  ok "current settings saved: $save"
+
+  RESTORE_SAVE="$save"
+  want="$WORK/want.sha256"
+  obs_wanted "$bk/obs-studio.sha256" > "$want"
+  while IFS= read -r line; do
+    rel="${line#*  ./}"
+    case "/$rel/" in */../*) restore_failed "a path in the saved list leaves the settings folder" ;; esac
+    mkdir -p "$(dirname "$OBS_SETTINGS/$rel")" || restore_failed "could not make a folder for $rel"
+    cp -p "$bk/obs-studio/$rel" "$OBS_SETTINGS/$rel.es-new.$$" && mv -f "$OBS_SETTINGS/$rel.es-new.$$" "$OBS_SETTINGS/$rel" \
+      || restore_failed "could not put back $rel"
+    n=$((n + 1))
+  done < "$want"
+  (cd "$OBS_SETTINGS" && shasum -a 256 -c "$want" >/dev/null 2>&1) || restore_failed "the restored settings do not match the saved copy"
+  if obs_running; then
+    err "OBS was opened while the settings were being put back, so they are not proven."
+    printf '\n%s%sNOT RESTORED.%s Quit OBS, then run this again:\n  %s "%s"\nSettings from just before: %s\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_LINE" "$bk" "$save" 1>&2
+    exit 1
+  fi
+
+  cat <<EOF
+
+${GRN}${BOLD}OBS SETTINGS RESTORED${RST}
+===== ES MINI OBS RESTORE REPORT =====
+result: RESTORED
+files: $n, each checked
+from: $bk (room $room)
+settings from just before: $save
+left as they are: plugins, logs, files that are not in the copy
+next: open OBS and check every camera and mic. A WebSocket password changed since this copy comes back old.
+time (UTC): $TS
+======================================
+EOF
+}
+
+if [ "$OBS_LIST" = 1 ] || [ "$OBS_RESTORE" = 1 ]; then
+  [ "$ROLLBACK$DRY_RUN$INSTALL_OBS_LAUNCHER" = 000 ] || die "--list-obs-backups and --restore-obs go on their own"
+  if [ "$OBS_RESTORE" = 1 ]; then do_restore_obs; else list_obs_backups; fi
+  exit 0
+fi
 
 if [ "$ROLLBACK" = 1 ]; then
   if [ -n "$ROLLBACK_DIR" ]; then BK_RB="$ROLLBACK_DIR"; else BK_RB="$(newest_backup || true)"; fi
@@ -793,6 +987,89 @@ install_obs_launcher() {
       || warn "Could not clear the macOS list of apps to reopen at login."
   fi
   warn "Remove OBS from System Settings > General > Login Items to avoid duplicate launches."
+  install_boot_cleanup "$PROJECT_DIR"
+  lock_reopen_lists
+}
+
+# ---------- boot cleanup and reopen lists (need the Mac password) ----------
+BOOT_REPORT="not changed by this run"; REOPEN_REPORT="not changed by this run"
+SYS_DIR="${ES_MINI_SYS_ROOT:-}/Library/Application Support/es-mini-agent"
+DAEMON_PL="${ES_MINI_SYS_ROOT:-}/Library/LaunchDaemons/com.es.obs-preboot.plist"
+BOOT_LOG="${ES_MINI_SYS_ROOT:-}/Library/Logs/es-obs-preboot.log"
+
+# Only for the Mini's own home folder (tests set ES_MINI_SYS_ROOT and shim sudo).
+as_admin() {
+  if ( : < /dev/tty ) 2>/dev/null; then sudo "$@"; else sudo -n "$@" </dev/null; fi
+}
+system_steps_allowed() {
+  [ -n "${ES_MINI_SYS_ROOT:-}" ] || [ "$HOME" = "/Users/$(id -un)" ]
+}
+
+install_boot_cleanup() {
+  local src="$1" user tmp
+  BOOT_REPORT="missing"
+  if ! system_steps_allowed; then BOOT_REPORT="missing (not this user's home folder)"; return 0; fi
+  if [ ! -f "$src/obs-preboot.sh" ] || [ ! -f "$src/com.es.obs-preboot.plist" ]; then BOOT_REPORT="missing (files not in this release)"; return 0; fi
+  user="$(id -un)"
+  case "$user$HOME" in *[\&\|\<\>]*) BOOT_REPORT="missing (unusual user name)"; return 0 ;; esac
+  info "boot cleanup: needs the Mac password once"
+  if ! as_admin true; then
+    BOOT_REPORT="missing (no admin password)"; warn "obs boot cleanup: $BOOT_REPORT. Run again in Terminal: install.sh --obs-launcher"; return 0
+  fi
+  tmp="$(mktemp "$WORK/es-obs-preboot.XXXXXX")"
+  sed -e "s|__USER__|$user|g" -e "s|__SYS_DIR__|$SYS_DIR|g" -e "s|__HOME__|$HOME|g" "$src/com.es.obs-preboot.plist" > "$tmp"
+  if as_admin mkdir -p "$SYS_DIR" "$(dirname "$DAEMON_PL")" "$(dirname "$BOOT_LOG")" \
+    && as_admin cp "$src/obs-preboot.sh" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin chown root:wheel "$SYS_DIR" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin chmod 755 "$SYS_DIR" "$SYS_DIR/obs-preboot.sh" \
+    && as_admin touch "$BOOT_LOG" && as_admin chown "$user" "$BOOT_LOG" \
+    && as_admin cp "$tmp" "$DAEMON_PL" \
+    && as_admin chown root:wheel "$DAEMON_PL" && as_admin chmod 644 "$DAEMON_PL"; then
+    as_admin launchctl bootout system/com.es.obs-preboot >/dev/null 2>&1 || true
+    if as_admin launchctl bootstrap system "$DAEMON_PL" && launchctl print system/com.es.obs-preboot >/dev/null 2>&1; then
+      BOOT_REPORT="on"; ok "obs boot cleanup: on"
+    else
+      BOOT_REPORT="missing (launchd did not load it)"; warn "obs boot cleanup: $BOOT_REPORT"
+    fi
+  else
+    BOOT_REPORT="missing (could not write the system files)"; warn "obs boot cleanup: $BOOT_REPORT"
+  fi
+}
+
+# Empty one of macOS's "apps to reopen" lists and lock it, so only the launcher opens OBS.
+# Prints: locked | needs Full Disk Access | failed (why)
+lock_list() {
+  local f="$1" seen
+  [ ! -L "$f" ] || { printf 'failed (it is a symlink)'; return 0; }
+  seen="$(ls -lO "$f" 2>/dev/null || true)"
+  [ -n "$seen" ] || { printf 'needs Full Disk Access'; return 0; }
+  case "$seen" in
+    *uchg*) case "$seen" in *" root "*) printf 'locked'; return 0 ;; esac
+      as_admin chflags nouchg "$f" || { printf 'failed (locked by another setting)'; return 0; } ;;
+  esac
+  if ! { : > "$f"; } 2>/dev/null; then as_admin cp /dev/null "$f" 2>/dev/null || { printf 'needs Full Disk Access'; return 0; }; fi
+  if ! { as_admin chown -h root "$f" && as_admin chmod 644 "$f" && as_admin chflags uchg "$f"; }; then printf 'failed (could not lock it)'; return 0; fi
+  seen="$(ls -lO "$f" 2>/dev/null || true)"
+  case "$seen" in *uchg*) printf 'locked' ;; *) printf 'failed (lock did not read back)' ;; esac
+}
+
+lock_reopen_lists() {
+  local f old="not found" new="not found" dir="$HOME/Library/Group Containers/group.com.apple.loginwindow.persistent-apps"
+  if ! system_steps_allowed || ! as_admin true; then
+    REOPEN_REPORT="old: not locked (no admin password); macOS 27: not locked (no admin password)"
+    warn "reopen lists: $REOPEN_REPORT"; return 0
+  fi
+  for f in "$HOME/Library/Preferences/ByHost"/com.apple.loginwindow.*.plist; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    old="$(lock_list "$f")"
+  done
+  if [ -d "$dir" ]; then
+    if ! ls "$dir" >/dev/null 2>&1; then new="needs Full Disk Access"
+    elif [ -e "$dir/persistantApps" ] || [ -L "$dir/persistantApps" ]; then new="$(lock_list "$dir/persistantApps")"; fi
+  fi
+  REOPEN_REPORT="old: $old; macOS 27: $new"
+  info "reopen list (old): $old"
+  info "reopen list (macOS 27): $new"
 }
 xml_escape() {
   local s="$1"
@@ -859,6 +1136,9 @@ plist fields changed:${TOP_CHANGED:- (fresh plist)}
 backup: $BK
 old runtime backup: $RUNTIME_BACKUP
 OBS settings backup: $OBS_BACKUP
+obs boot cleanup: $BOOT_REPORT
+reopen lists: $REOPEN_REPORT
+macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown)
 warnings: ${WARNINGS:-none}
 rollback: /bin/bash "$BK/install.sh" --rollback "$BK"
 time (UTC): $TS

@@ -64,6 +64,10 @@ done < <(git -C "$REPO" show "$C:modules.txt")
 if [ "${#MODS[@]}" -eq 0 ]; then echo "modules.txt at $C7 lists no modules" >&2; exit 1; fi
 
 FILES=("${MODS[@]}" modules.txt package.json install.sh uninstall.sh obs-launcher.sh com.es.obs-launcher.plist)
+# Added 2026-12: older commits do not have them.
+for f in obs-preboot.sh com.es.obs-preboot.plist; do
+  ! git -C "$REPO" cat-file -e "$C:$f" 2>/dev/null || FILES+=("$f")
+done
 for f in "${FILES[@]}"; do
   git -C "$REPO" cat-file -e "$C:$f" || { echo "missing at $C7: $f" >&2; exit 1; }
 done

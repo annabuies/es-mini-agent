@@ -31,6 +31,14 @@ const SECRETS = {
 const TYPED = { obs: 'TEST-KEY-obs-pass $1', ptzUser: 'admin', ptzPass: 'TEST-KEY-ptz-pass', stripPass: 'TEST-KEY-strip-pass' };
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
+// A secret on a command line is what these snapshots look for, so they list this test run's
+// own processes and no others: other programs' arguments can hold real keys.
+const OWN_PS = `#!/bin/bash
+[ -n "\$ES_TEST_ROOT_PID" ] || exit 0
+ids="$(/bin/ps -axo pid=,ppid= | awk -v root="$ES_TEST_ROOT_PID" '{ p[$1] = $2 } END { for (i in p) { x = i; for (n = 0; n < 64 && x > 1; n++) { if (x == root) { printf "%s%s", sep, i; sep = ","; break } x = p[x] } } }')"
+[ -z "$ids" ] || /bin/ps -o args= -p "$ids"
+`;
+
 // Stub install.sh. Records argv, ES_MINI_* (names + non-secret values), the settings file
 // (mode + content) and a ps snapshot, then behaves as $FAKE_STATE/install-mode says.
 const FAKE_INSTALL = `#!/bin/bash
@@ -38,9 +46,11 @@ S="$FAKE_STATE"
 printf '%s\\n' "$@" > "$S/install-argv"
 { echo "V=$ES_MINI_VERSION"; echo "C=$ES_MINI_COMMIT"; echo "T=$ES_MINI_TAR_SHA256"; echo "CFG=\${ES_MINI_CONFIG:-}"; } > "$S/install-env"
 if [ -n "\${ES_MINI_CONFIG:-}" ]; then stat -f %Lp "$ES_MINI_CONFIG" > "$S/cfg-mode"; cp "$ES_MINI_CONFIG" "$S/cfg-content"; fi
-ps -axo args= > "$S/ps-install" 2>/dev/null || true
+own-ps > "$S/ps-install" 2>/dev/null || true
 # A child that reads stdin must not eat the rest of the piped starter script.
 cat > "$S/install-stdin" 2>/dev/null || true
+# A new Mini gets its plist from the installer: tests that need one leave it here.
+if [ -f "$S/install-plist" ]; then mkdir -p "$HOME/Library/LaunchAgents"; cp "$S/install-plist" "$HOME/Library/LaunchAgents/com.es.mini-agent.plist"; fi
 mode="$(cat "$S/install-mode" 2>/dev/null || echo success)"
 case "$mode" in
   success) printf '===== ES MINI INSTALL REPORT =====\\nresult: SUCCESS\\n==================================\\n\\nSUCCESS: agent x\\n'; exit 0 ;;
@@ -68,7 +78,7 @@ const CURL = `#!/bin/bash
 S="$FAKE_STATE"
 printf '%s\\n' "$*" >> "$S/curl-argv"
 n=$(( $(cat "$S/curl-n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$S/curl-n"
-ps -axo args= > "$S/ps-curl-$n" 2>/dev/null || true
+own-ps > "$S/ps-curl-$n" 2>/dev/null || true
 out=""; w=""; data=0; url=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -164,9 +174,32 @@ const NETWORKSETUP = `#!/bin/bash
 printf 'Hardware Port: %s\\nDevice: en0\\nEthernet Address: 00:00:00:00:00:00\\n\\nHardware Port: Thunderbolt Bridge\\nDevice: bridge0\\n' "$(cat "$FAKE_STATE/netport" 2>/dev/null || echo Ethernet)"
 `;
 const NC = `#!/bin/bash
+case "$*" in *" 5900") [ -f "$FAKE_STATE/vnc-off" ] && exit 1; exit 0 ;; esac
 echo "nc $*" >> "$FAKE_STATE/calls.log"
 [ -f "$FAKE_STATE/ws-off" ] && exit 1
 exit 0
+`;
+
+// Automatic login and FileVault, as macOS words them. $FAKE_STATE/autologin names the user
+// (no file = this user), autologin-off and filevault-on switch them; hang-* never answers.
+const DEFAULTS = `#!/bin/bash
+S="$FAKE_STATE"
+[ "$*" = "read /Library/Preferences/com.apple.loginwindow autoLoginUser" ] || { echo "defaults stub: refusing $*" >&2; exit 99; }
+[ -f "$S/hang-defaults" ] && exec sleep 60
+if [ -f "$S/autologin-off" ]; then
+  echo "2026-12-28 defaults[1:2] The domain/default pair of (/Library/Preferences/com.apple.loginwindow, autoLoginUser) does not exist" >&2
+  exit 1
+fi
+cat "$S/autologin" 2>/dev/null || id -un
+`;
+const FDESETUP = `#!/bin/bash
+[ "$*" = status ] || { echo "fdesetup stub: refusing $*" >&2; exit 99; }
+[ -f "$FAKE_STATE/hang-fdesetup" ] && exec sleep 60
+if [ -f "$FAKE_STATE/filevault-on" ]; then echo "FileVault is On."; else echo "FileVault is Off."; fi
+`;
+const REFUSE = `#!/bin/bash
+echo "REFUSED $(basename "$0") $*" >> "$FAKE_STATE/calls.log"
+exit 99
 `;
 
 function enrollResponse(extra = {}) {
@@ -194,13 +227,16 @@ function sandbox(t, opts = {}) {
   const tmp = path.join(root, 'tmp');
   for (const d of [home, state, bin, tmp]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(bin, 'curl'), CURL, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'own-ps'), OWN_PS, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'stty'), STTY, { mode: 0o755 });
   for (const [name, body] of [['sudo', SUDO], ['pmset', PMSET], ['sw_vers', SW_VERS], ['route', ROUTE],
-    ['networksetup', NETWORKSETUP], ['nc', NC]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
+    ['networksetup', NETWORKSETUP], ['nc', NC], ['defaults', DEFAULTS], ['fdesetup', FDESETUP],
+    ['launchctl', REFUSE], ['tailscale', REFUSE]]) fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
   // Stand-ins for Homebrew's folder (not on PATH, like a new Mac), /Applications and /Library.
   const tools = path.join(root, 'tools');
   const obsApp = path.join(root, 'Applications', 'OBS.app');
   const sysPlugins = path.join(root, 'Library', 'obs-studio', 'plugins');
+  const ndiDir = path.join(root, 'usr', 'local', 'lib');
   fs.mkdirSync(tools, { recursive: true });
   fs.writeFileSync(path.join(state, 'served-brew-installer.sh'), BREW_INSTALLER, { mode: 0o755 });
   fs.writeFileSync(path.join(state, 'brew-stub'), BREW, { mode: 0o755 });
@@ -230,7 +266,7 @@ function sandbox(t, opts = {}) {
   const tty = path.join(root, 'tty');
   fs.writeFileSync(tty, '');
   const sb = {
-    root, home, state, tmp, tty, boot, bin, tools, obsApp, sysPlugins,
+    root, home, state, tmp, tty, boot, bin, tools, obsApp, sysPlugins, ndiDir,
     // What the Mac already has. The default sandbox is a fully prepared Mini; { fresh: true } has nothing.
     brewPresent() { fs.copyFileSync(path.join(state, 'brew-stub'), path.join(tools, 'brew')); fs.chmodSync(path.join(tools, 'brew'), 0o755); },
     toolsPresent() {
@@ -241,22 +277,29 @@ function sandbox(t, opts = {}) {
       fs.mkdirSync(path.join(obsApp, 'Contents'), { recursive: true });
       fs.writeFileSync(path.join(obsApp, 'Contents', 'Info.plist'), '');
     },
-    obsSetUp() {   // the by-hand part: both plugins, WebSocket listening
+    obsSetUp() {   // the by-hand part: both plugins, the NDI runtime, WebSocket listening
       const dir = path.join(home, 'Library', 'Application Support', 'obs-studio', 'plugins');
       fs.mkdirSync(path.join(dir, 'source-record.plugin'), { recursive: true });
       fs.mkdirSync(path.join(sysPlugins, 'distroav.plugin'), { recursive: true });
+      fs.mkdirSync(ndiDir, { recursive: true });
+      fs.writeFileSync(path.join(ndiDir, 'libndi.dylib'), '');
       fs.rmSync(path.join(state, 'ws-off'), { force: true });
     },
     calls() { return fs.existsSync(path.join(state, 'calls.log')) ? fs.readFileSync(path.join(state, 'calls.log'), 'utf8').trim().split('\n') : []; },
     plist: path.join(home, 'Library', 'LaunchAgents', 'com.es.mini-agent.plist'),
     inbox: path.join(home, 'es-preview-certs-inbox'),
-    existingMini(buildingId = 'bench-1') {
+    // runtime: { dir, node } = where the plist says the agent runs from, and with which node.
+    existingMini(buildingId = 'bench-1', extra = {}, runtime = null) {
+      const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const more = Object.entries(extra).map(([k, v]) => `<key>${k}</key><string>${esc(v)}</string>`).join('');
       fs.mkdirSync(path.dirname(this.plist), { recursive: true });
       fs.writeFileSync(this.plist, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>Label</key><string>com.es.mini-agent</string>
-<key>EnvironmentVariables</key><dict><key>BUILDING_ID</key><string>${buildingId}</string>
-<key>RECORD_CONTROL_KEY</key><string>${SECRETS.RECORD_CONTROL_KEY.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</string></dict></dict></plist>
+${runtime ? `<key>WorkingDirectory</key><string>${esc(runtime.dir)}</string>
+<key>ProgramArguments</key><array><string>${esc(runtime.node)}</string><string>server.js</string></array>
+` : ''}<key>EnvironmentVariables</key><dict><key>BUILDING_ID</key><string>${buildingId}</string>
+<key>RECORD_CONTROL_KEY</key><string>${esc(SECRETS.RECORD_CONTROL_KEY)}</string>${more}</dict></dict></plist>
 `);
     },
     cert(host = 'preview-fsu1.evrybdystudios.com') {
@@ -275,12 +318,17 @@ function sandbox(t, opts = {}) {
         input: script, encoding: 'utf8', timeout: 60000,
         env: {
           PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: tmp,
-          ES_BOOT_TEST: '1', ES_BOOT_TTY: tty, FAKE_STATE: state, LANG: 'C.UTF-8',
-          ES_BOOT_TOOL_DIR: tools, ES_BOOT_OBS_APP: obsApp, ES_BOOT_SYS_PLUGINS: sysPlugins,
+          ES_BOOT_TEST: '1', ES_BOOT_TTY: tty, FAKE_STATE: state, ES_TEST_ROOT_PID: String(process.pid), LANG: 'C.UTF-8',
+          ES_BOOT_TOOL_DIR: tools, ES_BOOT_OBS_APP: obsApp, ES_BOOT_SYS_PLUGINS: sysPlugins, ES_BOOT_NDI_DIR: ndiDir,
+          // Should a test reach remote-access.js: never the real launchctl, never a download.
+          REMOTE_ACCESS_LAUNCHCTL: path.join(bin, 'launchctl'), REMOTE_ACCESS_REGISTRY_URL: 'http://127.0.0.1:1',
+          ...opts.env,
         },
       });
       return { code: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, stderr: r.stderr };
     },
+    // What was shown on the terminal and nowhere else (the remote access sign-in link).
+    screen() { return fs.existsSync(`${tty}.screen`) ? fs.readFileSync(`${tty}.screen`, 'utf8') : ''; },
     leftovers() { return fs.readdirSync(tmp).filter((n) => n.startsWith('es-mini-start.')); },
     allPs() {
       return fs.readdirSync(state).filter((n) => n.startsWith('ps-')).map((n) => fs.readFileSync(path.join(state, n), 'utf8')).join('\n');

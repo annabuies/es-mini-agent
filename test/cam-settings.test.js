@@ -52,3 +52,24 @@ test('explicit manual white-balance token restores red and blue gain mode-first'
   const result = await restoreCameras([{name:'cam3',host:'127.0.0.1:4'}], {cameras:{cam3:source}}, {requestFn,delayMs:0});
   assert.deepEqual(writes, ['wbmode','rgain','bgain']); assert.equal(result.cameras.cam3.verified, 3);
 });
+
+test('a write cut off by the timer is unknown: not applied, not failed, and sent once', async () => {
+  const source = { image:{ bright:'9', hue:'3' }, advance:{} }, writes = [];
+  const requestFn = async (url) => {
+    if (url.includes('get_image')) return {statusCode:200,body:'bright="1"\nhue="1"'};
+    if (url.includes('get_advance')) return {statusCode:200,body:''};
+    const [, param] = url.match(/post_image_value&([^&]+)&/); writes.push(param);
+    return param === 'bright' ? {statusCode:null,timedOut:true,error:true} : {statusCode:500,body:''};
+  };
+  const result = await restoreCameras([{name:'cam1',host:'127.0.0.1:4'}], {cameras:{cam1:source}}, {requestFn,delayMs:0});
+  const cam = result.cameras.cam1;
+  assert.deepEqual(cam.unknown, ['image.bright']);
+  assert.deepEqual(cam.failed, ['image.hue']);
+  assert.equal(cam.applied, 0);
+  assert.equal(cam.ok, false);
+  assert.deepEqual(writes, ['bright','hue']);
+  // With nothing else wrong, an unknown write alone still means the restore is not ok.
+  const alone = await restoreCameras([{name:'cam1',host:'127.0.0.1:4'}], {cameras:{cam1:{ image:{ bright:'9' }, advance:{} }}}, {requestFn,delayMs:0});
+  assert.equal(alone.cameras.cam1.ok, false);
+  assert.equal(alone.ok, false);
+});

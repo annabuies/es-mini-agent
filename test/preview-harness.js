@@ -72,7 +72,11 @@ function createFakeObs(requests, control) {
         requests.push({ type, data: requestData, at: Date.now() });
         let data = {};
         let result = true;
-        if (type === 'GetStreamStatus') {
+        if (type === 'GetRecordStatus' && control.record !== undefined) {
+          // null: OBS is up but not ready to answer.
+          if (control.record === null) result = false;
+          else data = control.record;
+        } else if (type === 'GetStreamStatus') {
           if (control.failStatus > 0) { control.failStatus -= 1; result = false; }
           else data = { outputActive: !!control.streaming, outputReconnecting: !!control.reconnecting };
         } else if (type === 'GetStreamServiceSettings') data = { streamServiceType: 'whip_custom', streamServiceSettings: { server: control.lastServer || '' } };
@@ -93,7 +97,10 @@ function createFakeObs(requests, control) {
         else if (type === 'StartStream') { if (control.rejectStart) result = false; else control.streaming = !control.refuseStart; }
         else if (type === 'StopStream') control.streaming = false;
         else if (type === 'CallVendorRequest') data = { responseData: { success: true } };
-        socket.write(frame({ op: 7, d: { requestType: type, requestId: packet.d.requestId, requestStatus: { result, code: result ? 100 : 600 }, responseData: data } }));
+        const reply = frame({ op: 7, d: { requestType: type, requestId: packet.d.requestId, requestStatus: { result, code: result ? 100 : 600 }, responseData: data } });
+        const late = control.delayMs && control.delayMs[type];
+        if (late) setTimeout(() => { if (!socket.destroyed) socket.write(reply); }, late);
+        else socket.write(reply);
       }
     });
   });

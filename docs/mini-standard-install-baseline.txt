@@ -1,0 +1,27 @@
+Baseline for the standard install branch, 28 Dec 2026 (npm test, one at a time, Mac busy: load 10-27).
+
+== 6c2d043: tests 501 pass 465 fail 5 skipped 31 
+✖ a join that exits 0 but comes out short keeps every part instead of losing the later ones
+✖ a reconnect reports the footage it lost, in the stop result and the log
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs
+✖ new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+✖ pause ends a segment, resume starts the next, stop joins them into one file
+
+== d8053d1: tests 379 pass 342 fail 7 skipped 30 
+✖ OBS has a WebSocket password: it is read from OBS, never asked, never shown
+✖ a dropped camera reconnects as a new segment and the take keeps both halves
+✖ a normal pause (video back ~1.1 s after resume) is info, not lost footage and not a WARN
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs
+✖ failed readback on an update puts the previous relay back
+✖ new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+✖ pause ends a segment, resume starts the next, stop joins them into one file
+
+== 55a34ff: tests 515 pass 476 fail 8 skipped 31 
+✖ OBS has a WebSocket password: it is read from OBS, never asked, never shown
+✖ a dropped camera reconnects as a new segment and the take keeps both halves
+✖ a join that exits 0 but comes out short keeps every part instead of losing the later ones
+✖ a reconnect reports the footage it lost, in the stop result and the log
+✖ a resume that drops before any video is an outage counted from the resume, and WARNs
+✖ executeLook recalls only mapped cameras in parallel and reports each result
+✖ new Mini with a code: settings + typed room passwords reach install.sh in a 600 file, then the file is gone
+✖ recall classifies ok, timeout, HTTP errors, auth, and network errors

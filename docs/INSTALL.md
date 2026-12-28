@@ -29,9 +29,9 @@ curl -fsSL https://evrybdystudios.com/install/mini | bash
 curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --code
 ```
 
-The first run does the Mac's prep: it asks for the Mac password once, then installs what is missing (Homebrew, Node 22 or higher, ffmpeg, the OBS app) and sets the Mini to start again after a power cut. It prints one `ok`, `warn` or `missing` line per need. If OBS's own setup is missing, it stops there (`STOPPED HERE`) with three by-hand steps: the two plugins (Source Record, DistroAV), the WebSocket password on port 4455, and the camera sources. No setup code is used yet.
+The first run does the Mac's prep: it asks for the Mac password once, then installs what is missing (Homebrew, Node 22 or higher, ffmpeg, the OBS app) and sets the Mini to start again after a power cut. It prints one `ok`, `warn` or `missing` line per need. If OBS's own setup is missing, it stops there (`STOPPED HERE`) with three by-hand steps: the two plugins (Source Record, DistroAV) and the NDI runtime DistroAV loads (`libndi.dylib`), the WebSocket password on port 4455, and the camera sources. No setup code is used yet.
 
-**Run the same line again** after that. Now it asks for the code. Anna makes it for that room and reads it out by phone; it works once and expires (24 hours unless she sets another time). Then it asks for the room settings: the OBS recording folder, the OBS WebSocket password, the camera web login, and the power strip only if it passed bench Form 4. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
+**Run the same line again** after that. Now it asks for the code. Anna makes it for that room and sends it in a Slack direct message; it works once and expires (24 hours unless she sets another time; she uses 1 hour). Then it asks for the room settings: the OBS recording folder, the OBS WebSocket password (not asked when OBS has one saved: the starter reads it from OBS's own `plugin_config/obs-websocket/config.json`), the camera web login, and the power strip only if Anna set one up with you. Passwords are typed hidden. Press Return to skip one. You can also put the code after `--code`; it works only once, so it being in Terminal history is harmless.
 
 **See what a Mac has and lacks** (changes nothing, needs no code, no password):
 
@@ -54,7 +54,20 @@ Then, on an install or update:
 | `INSTALL FAILED` | the agent did not read back; it was put back on the old version automatically | send Anna the whole window |
 | `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |
 
-Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
+**The read-back lines.** After a finished install or update, `ES MINI STARTER REPORT` ends with one line per thing a visit used to find by eye, read by the installed agent's `room-report.js` (it changes nothing): OBS version, how OBS last started, macOS, the audio interface and both sample rates, the mics OBS has against the room's list, the NDI runtime, whether the recording shares the stream's encoder, restart after a power cut, and the boot job. Each says `ok`, `wrong`, `missing` or `not checked`. `ok` covers only what was read: sound is proven by the test take, never by this report. The room's people limit is set in the app and always reads `not checked`. With OBS closed, its three lines read `not checked`: open OBS and run the line again. The stream server and key are never asked for.
+
+Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. A Mini that runs a newer agent than the release is left alone (`STOPPED: nothing was changed`); `--allow-older` installs over it, only when Anna says so. `--rollback` puts the previous agent back. `--help` lists them.
+
+**Put OBS settings back.** Every install or update of a set-up Mini saves a verified copy of OBS's settings first. A brand-new install has nothing to save yet, so run the update line once more after the test take. When OBS was changed by hand or lost its settings, quit OBS, then:
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --list-obs-backups
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs
+```
+
+The first lists the copies (folder, date, room, whether each checks out). The second shows that list, then puts back the newest install copy that checks out, or the folder you name after `--restore-obs`. **Every run saves what is there, good or not**, so a copy saved after OBS was already wrong is wrong too: name an older one then. It asks for `yes`. It refuses while something is recording, paused or uploading, while OBS is open or its launcher is at work, or when the copy fails its hashes. While it copies it holds the launcher's lock, so no login or Recover OBS run opens OBS; if OBS was opened anyway, it says `NOT RESTORED` and gives the line to run again. Do not open OBS until it says `OBS SETTINGS RESTORED`. The settings from just before are saved to `~/es-backups/obs-<time>/` first, and the report names that folder: the same command with it undoes the restore. Nothing is deleted, plugins and logs are left as they are, and no file contents are printed. A copy from another room brings that room's cameras and stream settings (it warns). An OBS WebSocket password changed since the copy comes back old.
+
+**A Mini without the OBS login launcher** saves no copy on a second run: it says `ALREADY INSTALLED`. A copy is there only when the report says `OBS settings backup: copied and verified`.
 
 **What happens underneath.** The line fetches `bootstrap.sh`: `evrybdystudios.com/install/mini` redirects to the `bootstrap.sh` of **one pinned release** (`INSTALL_MINI_RELEASE` in the es-site-edge Worker, changed only in a reviewed release step; never GitHub's "latest"). The release's values are stamped into it. It:
 
@@ -184,7 +197,7 @@ Required: `BUILDING_ID`, `RECORD_CONTROL_KEY`. Defaults added when absent: `PORT
 
 Same version already running from the same folder, no `--set`, no `--obs-launcher`: it reads back and prints `ALREADY INSTALLED`, with no backup and no restart. `--dry-run` runs preflight, busy guard, verify and plan in a temp folder and writes nothing.
 
-`--rollback [dir]`: busy guard (an agent that is down is allowed), restore that backup's plist byte for byte (and the OBS launcher plist/script if they differ), reload, read back the version recorded in `MANIFEST.txt`. The old folder was never touched, so this is enough.
+`--rollback [dir]`: busy guard (an agent that is down is allowed), restore that backup's plist byte for byte (and the OBS launcher's plist and script, each if it differs), reload, read back the version recorded in `MANIFEST.txt`. The old folder was never touched, so this is enough. What stays: the boot cleanup job (`com.es.obs-preboot`), the locked reopen lists, session restore off, and the OBS settings (`--restore-obs`).
 
 `--local` (Anna's bench only): packages this checkout's committed HEAD with `scripts/build-mini-package.sh` and installs that, pinned to its own hash. It never touches the network and never reads `main`.
 
@@ -219,7 +232,12 @@ Proposed, not agreed yet: the "never queue" in the `update` row above is about u
 
 6. **A code is used up as soon as the cloud answers.** If `install.sh` then stops (for example under 20 GB free), ask for a new code.
 7. **A second live room** still meets these in the es-os-app Worker (checked 2026-12-07): one booking calendar for all rooms (`lib/availability.js:65-69`); `RECORD_TARGET_BUILDING_ID` is one value, used for the ops key (`lib/authz.js:177-184`); and once there are two physical rooms, a member with no booking resolves to no room (`lib/authz.js:197-199`). Each is Anna's decision ([setup/florence-1-WORKSHEET.md](setup/florence-1-WORKSHEET.md)).
-8. **The starter has no downgrade guard.** The pinned release (`INSTALL_MINI_RELEASE`) must never be older than what the Minis run. `fleet_releases.is_latest` is set separately, by hand.
+8. **The downgrade stop is in the starter only.** On a set-up Mini the starter reads the installed agent's version from its own `server.js` and stops, before any download, when its release is older (`--allow-older` goes back on purpose). When the version cannot be read it warns `installed version: not checked` and goes on. It cannot protect a Mini from a starter released before it (the pinned release must never be older than what the Minis run), nor the long `install.sh` line, which installs whatever it is given. `fleet_releases.is_latest` is set separately, by hand.
 9. **The starter itself has no hash check.** Trust comes from HTTPS to `evrybdystudios.com` and `github.com`, as with Homebrew or Claude Code. Everything it downloads is checked against hashes stamped at release.
 10. **A code typed after `--code` sits in shell history and in `ps`** until the run ends (the prep can take many minutes first). It works once and expires. Bare `--code` (it asks) keeps it out of both; every command on the setup page is the bare form.
 11. **The prep is proven with stubs only** until the first new Mini is set up ([RUNBOOK-one-stop-install.md](RUNBOOK-one-stop-install.md) step 8).
+12. **Restoring OBS settings** (`--restore-obs`). Files added after the copy stay. A person opening and quitting OBS again during the copy is not seen. Ctrl-C or a closed window part way leaves the settings mixed with no message (run the same command again). If the copy fails part way and the undo fails too (disk still full), the second message names the mixed copy: use the first `obs-` folder. A settings file that is a symlink is replaced by a plain file and is not in the saved copy. A file where a folder should be, or the reverse, stops part way and can leave a `.es-new.<number>` file. A settings file with a backslash in its name blocks every restore.
+13. **The report's read-back** knows the Audient EVO only, never checks the people limit and never proves sound.
+14. **Ctrl-C while the starter waits for the remote access sign-in** ends it with no report; on a new Mini it may not say that the setup code is used up. Press Return instead.
+15. **A plain update on a Mini that needs a sign-in** (or was blocked for a wrong account) shows the link again and waits up to 5 minutes. Press Return to go on.
+16. **Another account or tailnet on a signed-in Mini** changes nothing from the starter. That includes naming its own tailnet for the first time: give `--remote-tailnet` at the first set-up. Remove remote access first ([REMOTE-ACCESS.md](REMOTE-ACCESS.md)).

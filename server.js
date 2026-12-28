@@ -19,7 +19,7 @@ const { createCredentialsProvider } = require('./aws-creds');
 const { runSelfUpdate, getVersionBlock } = require('./self-update');
 const { fetchDocs } = require('./fetch-docs');
 const { runAudioEvo } = require('./evo-audio');
-const { executeLook, normalizeCameras, normalizeLooks } = require('./ptz');
+const { executeLook, lookSettleMs, normalizeCameras, normalizeLooks } = require('./ptz');
 const { probeCameras } = require('./cam-reach');
 const { createAutoStop } = require('./auto-stop');
 const { readGolden, restoreCameras, snapshotCameras, writeGolden } = require('./cam-settings');
@@ -32,11 +32,14 @@ const { describeAudioHealth, startMasterAudioAnalysis } = require('./audio-healt
 const { offsetFromTiming } = require('./watch-rendition');
 const { compactAudio, createHeartbeatSlot, heartbeatStateJson } = require('./heartbeat-state');
 const { createRemoteAccess } = require('./remote-access');
+const { createRoomState } = require('./room-state');
+const { createCameraComeback } = require('./camera-comeback');
+const { createObsRecover } = require('./obs-recover');
 
 // Bumped by hand per release. This is the fastest way to tell what a remote
 // machine is actually running -- it comes back in `diag` even when OBS is
 // unreachable and even on a machine that has never self-updated.
-const AGENT_VERSION = '2026.12.25-1';
+const AGENT_VERSION = '2026.12.28-1';
 // Where self-update pulls new code from. Overridable for testing; the default is
 // the public repo, fetched with no credentials on purpose (see modules.txt).
 const REPO_RAW_BASE = process.env.REPO_RAW_BASE || 'https://raw.githubusercontent.com/annabuies/es-mini-agent/main';
@@ -72,7 +75,7 @@ const POLL_ERROR_BACKOFF_MS = [1000, 2000];
 // times). Overridable so tests can tell a skipped wait from a short one.
 const STOP_SETTLE_MS = Math.max(0, Number(process.env.STOP_SETTLE_MS) || 900);
 const SOURCES_REFRESH_MS = 60000;
-const CAM_REACH_MS = 60000;
+const CAM_REACH_MS = Math.max(100, Number(process.env.CAM_REACH_MS) || 60000);
 const DISK_USAGE_MS = 5 * 60 * 1000;
 // Power strip health: one read-only GET of the relay states, only when POWER_STRIP_URL is set.
 const POWER_CHECK_MS = 5 * 60 * 1000;
@@ -119,7 +122,12 @@ const AUDIO_SPLIT = MASTER_RECORD && process.env.AUDIO_SPLIT !== '0';
 const STORAGE_ACCESS_KEY_ID = process.env.S3_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || '';
 const STORAGE_SECRET_ACCESS_KEY = process.env.S3_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || '';
 const STORAGE_BUCKET = process.env.S3_BUCKET || process.env.R2_BUCKET || '';
+// The address is always written out (S3_ENDPOINT). It is never built from the region: that
+// pointed a new room at Amazon, which is suspended (28 Dec 2026).
 const STORAGE_ENDPOINT = process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || '';
+if (STORAGE_BUCKET && !STORAGE_ENDPOINT) {
+  console.log('[es-mini-agent] uploads: off, no storage address (S3_ENDPOINT). Recordings stay on this Mini.');
+}
 const EXPLICIT_STORAGE_REGION = process.env.S3_REGION || '';
 const AWS_ROLE_ARN = process.env.AWS_ROLE_ARN || '';
 const STORAGE_REGION = resolveRegion(EXPLICIT_STORAGE_REGION, STORAGE_ENDPOINT);
@@ -197,6 +205,8 @@ const state = {
   clientCode: null,
   cameras: [],
   looks: {},
+  // Set once the relay has sent the looks: an empty {} then means "none configured".
+  looksArrived: false,
   default_look: null,
   // This take's capture timing (wall-clock ms): master StartRecord and each camera's start.
   timing: null,
@@ -1324,6 +1334,7 @@ function applyPtzConfig(data) {
       console.warn('[es-mini-agent] relay: ignoring invalid looks config');
     } else {
       state.looks = looks;
+      state.looksArrived = true;
     }
   }
 
@@ -1336,6 +1347,8 @@ function applyPtzConfig(data) {
       console.warn('[es-mini-agent] relay: ignoring invalid default_look config');
     }
   }
+
+  comeback.configChanged().catch((e) => console.warn('[es-mini-agent] camera comeback failed:', e && (e.message || e)));
 }
 
 function sessionSources() {
@@ -1485,8 +1498,46 @@ const remoteAccess = createRemoteAccess({
   platform: process.env.REMOTE_ACCESS_PLATFORM,
 });
 
+// Heartbeat blocks `obs` and `iface`: sampled on timers, never on the poll path.
+const roomState = createRoomState({
+  obsVersion: OBS_MODE_ACTIVE ? async () => {
+    const res = await (await getObsClient()).request('GetVersion');
+    return res && res.responseData && res.responseData.obsVersion;
+  } : null,
+  statePath: process.env.OBS_LAUNCHER_STATE_FILE || undefined,
+});
+
+// Look 1 for a camera that came back (camera-comeback.js). It waits in the same queue
+// as people's looks, so a Start waits for it too.
+const comeback = createCameraComeback({
+  busy: () => !!(state.recording || state.paused || startInFlight),
+  config: () => state,
+  // With master recording off, GetRecordStatus says nothing about a take: no proof.
+  recordingActive: async () => {
+    if (!MASTER_RECORD) return null;
+    return (await getMasterRecordStatus(await getObsClient())).outputActive;
+  },
+  recall: (names) => queueComebackLook(names),
+  missGapMs: CAM_REACH_MS / 2,
+});
+
+// Op `obs_recover` (relay queue only, like remote_access).
+const obsRecover = createObsRecover({
+  busyReason,
+  obsStatus: OBS_MODE_ACTIVE ? async () => {
+    const s = await getMasterRecordStatus(await getObsClient());
+    if (typeof s.outputActive !== 'boolean') return null;
+    if (s.outputPaused) return 'paused';
+    return s.outputActive ? 'recording' : 'ready';
+  } : null,
+  statePath: process.env.OBS_LAUNCHER_STATE_FILE || undefined,
+  timeoutMs: Number(process.env.OBS_RECOVER_TIMEOUT_MS) || undefined,
+  confirmMs: Number(process.env.OBS_RECOVER_CONFIRM_MS) || undefined,
+});
+
 async function performUpdate() {
-  const reason = () => busyReason() || (remoteAccess.running() ? 'remote_access_running' : null);
+  const reason = () => busyReason() || (remoteAccess.running() ? 'remote_access_running' : null)
+    || (obsRecover.running() ? 'obs_recover_running' : null);
   const result = await runSelfUpdate({ projectDir: __dirname, repoRawBase: REPO_RAW_BASE, busyReason: reason });
 
   if (result.ok && result.updated) {
@@ -1532,7 +1583,10 @@ async function handleOp(op, body) {
     console.warn(`[es-mini-agent] auto-stop: refused a Stop for ${tagged} (recording ${state.sessionRef || 'nothing'})`);
     return { ok: false, reason: 'stale_auto_stop', recording: !!(state.recording || state.paused) };
   }
+  // A person's look, from the relay or the HTTP route (a comeback recall is not an op).
+  if (op === 'look') comeback.personLook();
   const result = await handleOpCore(op, body);
+  if (op === 'start' && result && result.ok === true) comeback.cancel();
   if (autoStop && result && result.ok === true) {
     if (op === 'start') autoStop.arm(state.sessionRef, body && body.auto_stop_at);
     else if (op === 'stop' || op === 'cancel') autoStop.disarm(ref);
@@ -1658,6 +1712,8 @@ async function handleOpCore(op, body) {
     if (!OBS_RECORD_DIR) {
       return { ok: false, reason: 'obs_misconfigured' };
     }
+    // A comeback recall may still be moving a camera: do not record it travelling.
+    if (comebackMoving) await waitForComebackCameras();
     const startingSources = activeSources.slice();
 
     let client;
@@ -2118,6 +2174,7 @@ async function handleOpCore(op, body) {
     // the OBS call below, so they still come back on a machine whose OBS is down.
     out.version = getVersionBlock({ projectDir: __dirname, agentVersion: AGENT_VERSION });
     if (audioMonitor) out.audio = currentAudio();
+    out.room = roomState.diag();
 
     let client;
     try {
@@ -2651,6 +2708,7 @@ async function refreshCameraReachability() {
   cameraReachabilityBusy = true;
   try {
     cameraReachability = await probeCameras(state.cameras);
+    comeback.observe(cameraReachability).catch((e) => console.warn('[es-mini-agent] camera comeback failed:', e && (e.message || e)));
   } finally {
     cameraReachabilityBusy = false;
   }
@@ -2713,6 +2771,9 @@ function heartbeatQuery(now = Date.now()) {
       webhookPending: uploadQueue ? uploadQueue.webhookPending() : null,
       // Cached by the remote access watcher: no I/O.
       remoteAccess: remoteAccess.heartbeatState(),
+      obs: roomState.obs(),
+      iface: roomState.iface(),
+      lookSkipped: comeback.skipped(),
     });
     return '&hb=1&v=' + encodeURIComponent(AGENT_VERSION)
       + '&c=' + encodeURIComponent(version.commit || 'unknown')
@@ -2779,9 +2840,10 @@ async function refreshSources() {
 // Posts an op's result back to the relay. Resolves 'command' (or 'error' never: the
 // caller's catch covers a throw).
 async function postCommandResult(cmd, result, opStartedAt) {
+  // Unanswered, the row stays claimed and the app waits out its whole timeout.
   if (result == null) {
-    console.warn(`[es-mini-agent] relay: unknown op '${cmd.op}' (id=${cmd.id}) — skipping result post`);
-    return 'command';
+    console.warn(`[es-mini-agent] relay: unknown op '${cmd.op}' (id=${cmd.id})`);
+    result = { ok: false, error: 'unsupported' };
   }
   const postRes = await fetch(`${RECORD_POLL_URL}/api/record`, {
     method: 'POST',
@@ -2810,6 +2872,8 @@ let lookPending = 0;
 // Ops that may run while a look is still waiting on the cameras.
 const LOOK_CONCURRENT_OPS = new Set(['status', 'preview_start', 'preview_stop', 'preview_cam1', 'preview_cam2', 'preview_cam3', 'diag', 'audio_check', 'mic_check', 'stop', 'cancel', 'pause', 'resume']);
 function dispatchLookOffLoop(cmd, payload) {
+  // At claim time: a comeback recall queued ahead of this look must give way.
+  comeback.personLook();
   const claimedAt = Date.now();
   lookPending += 1;
   lookTail = lookTail.then(async () => {
@@ -2824,6 +2888,74 @@ function dispatchLookOffLoop(cmd, payload) {
       lookPending -= 1;
     }
   });
+}
+
+// A comeback recall that was really sent leaves its cameras travelling for the look
+// settle time. Only a Start waits that out (relay or HTTP, in handleOpCore). It is not
+// held on lookTail, so a person's look still runs at once.
+let comebackMoving = 0; // comeback recalls on the wire or still settling
+let comebackSettled = Promise.resolve();
+let startHeld = false; // true while a Start is waiting for them
+// A relay Start that has to wait does so off the poll loop, and these may run beside it.
+// Stop, cancel, pause and the rest stay behind it, in the order they were claimed.
+const HELD_START_OPS = new Set(['status', 'look', 'obs_recover', 'remote_access', 'preview_start', 'preview_stop', 'preview_cam1', 'preview_cam2', 'preview_cam3', 'diag', 'audio_check', 'mic_check']);
+let heldStart = null;
+let besideHeldStart = null; // the poll loop's last op run beside it
+
+function trackComebackRecall(recall) {
+  comebackMoving += 1;
+  const still = recall
+    // No camera answered ok: nothing is known to be travelling.
+    .then((result) => (Object.values(result.cameras || {}).includes('ok')
+      // settle_ms is absent when only some cameras answered ok.
+      ? sleep(lookSettleMs(result.settle_ms !== undefined ? result.settle_ms : process.env.LOOK_SETTLE_MS))
+      : null))
+    .catch(() => {})
+    .then(() => { comebackMoving -= 1; });
+  // then(): do not keep every earlier result nested in the chain.
+  comebackSettled = Promise.all([comebackSettled, still]).then(() => {});
+}
+
+async function waitForComebackCameras() {
+  startHeld = true;
+  console.log('[es-mini-agent] [take] waiting for a camera that came back to reach its preset before recording');
+  try {
+    await comebackSettled;
+    // A person's look or a preview op let in during the wait finishes first.
+    while (lookPending > 0) await lookTail;
+    await besideHeldStart;
+  } finally {
+    startHeld = false;
+  }
+}
+
+function queueComebackLook(names) {
+  lookPending += 1;
+  lookTail = lookTail.then(async () => {
+    try {
+      // Asked again after waiting in the queue.
+      if (state.recording || state.paused || startInFlight || comeback.personRecent()) return;
+      const map = state.looks['1'] || {};
+      const recall = executeLook({
+        cameras: state.cameras.filter((c) => names.includes(c.name)),
+        looks: { 1: Object.fromEntries(names.filter((n) => Object.hasOwn(map, n)).map((n) => [n, map[n]])) },
+      }, '1', { timeoutMs: 3000, credentials: PTZ_CREDENTIALS });
+      trackComebackRecall(recall);
+      await recall;
+    } catch (e) {
+      console.error('[es-mini-agent] camera comeback look error:', e && (e.message || e));
+    } finally {
+      lookPending -= 1;
+    }
+  });
+}
+
+// A launcher run can take minutes, so it never runs on the poll loop.
+function dispatchObsRecoverOffLoop(cmd) {
+  const startedAt = Date.now();
+  obsRecover.handle()
+    .then((result) => postCommandResult(cmd, result, startedAt))
+    .catch((e) => console.error('[es-mini-agent] relay: obs_recover error:', e && (e.message || e)));
 }
 
 // Remote access waits on a download and on Tailscale, so it never runs on the poll loop
@@ -2864,6 +2996,7 @@ async function pollOnce() {
 
     lastCommandAt = Date.now();
     const payload = (cmd.payload && typeof cmd.payload === 'object') ? cmd.payload : {};
+    if (heldStart && !(startHeld && HELD_START_OPS.has(cmd.op))) await heldStart;
     if (cmd.op === 'look') {
       // A look waits on the cameras' HTTP answers (up to 3 s each). Run on the poll loop
       // it holds every command behind it, including the viewers' preview keepalives and
@@ -2876,11 +3009,24 @@ async function pollOnce() {
       dispatchRemoteAccessOffLoop(cmd, payload);
       return 'command';
     }
+    if (cmd.op === 'obs_recover') {
+      dispatchObsRecoverOffLoop(cmd);
+      return 'command';
+    }
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
     if (lookPending > 0 && !LOOK_CONCURRENT_OPS.has(cmd.op)) await lookTail;
     const opStartedAt = Date.now();
-    const result = await handleOp(cmd.op, payload);
-    return await postCommandResult(cmd, result, opStartedAt);
+    if (cmd.op === 'start' && comebackMoving) {
+      heldStart = handleOp(cmd.op, payload)
+        .then((result) => postCommandResult(cmd, result, opStartedAt))
+        .catch((e) => console.error('[es-mini-agent] relay: start error:', e && (e.stack || e.message || e)))
+        .finally(() => { heldStart = null; });
+      return 'command';
+    }
+    const run = VALID_OPS.has(cmd.op) ? handleOp(cmd.op, payload) : null;
+    // Never a start here: the held one would wait for itself.
+    if (startHeld && HELD_START_OPS.has(cmd.op)) besideHeldStart = Promise.resolve(run).catch(() => {});
+    return await postCommandResult(cmd, await run, opStartedAt);
   } catch (e) {
     // Network hiccup, DNS blip, JSON parse — never crash the process.
     console.error('[es-mini-agent] relay: poll error:', e && (e.stack || e.message || e));
@@ -2950,6 +3096,7 @@ server.listen(PORT, () => {
     setTimeout(() => maybeAudioCheck('boot', 0), 500).unref();
   }
   remoteAccess.start();
+  roomState.start();
   refreshSources().catch(() => {});
   refreshCameraReachability().catch((e) => {
     console.warn('[es-mini-agent] camera reachability refresh failed:', e && (e.message || e));

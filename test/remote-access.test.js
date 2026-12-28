@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
@@ -14,58 +15,10 @@ const test = require('node:test');
 
 const projectDir = path.resolve(__dirname, '..');
 const skip = process.platform === 'win32' && 'needs a POSIX shell and tar';
-const VERSION = '1.106.7';
-const URL_SECRET = 'https://login.tailscale.com/a/TESTSIGNIN123';
+const { VERSION, URL_SECRET, FAKE_TAILSCALE, FAKE_LAUNCHCTL } = require('./helpers/fake-tailscale');
 
 // Loaded inside each test so the parent commit fails test by test, not at load.
 const load = () => require('../remote-access');
-
-const FAKE_TAILSCALE = `#!${process.execPath}
-const fs = require('fs'); const path = require('path');
-const args = process.argv.slice(2);
-if (args[0] === '--version') { console.log('${VERSION}\\n  fake'); process.exit(0); }
-const home = path.dirname(args.shift().slice('--socket='.length));
-const file = process.env.FAKE_TS_WORLD;
-const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
-const w = read();
-const save = () => fs.writeFileSync(file, JSON.stringify(w));
-const cmd = args[0];
-if (cmd !== 'status' && cmd !== 'debug') { w.calls.push(args.join(' ')); save(); }
-if (!w.daemon) { process.stderr.write('failed to connect to local tailscaled'); process.exit(1); }
-if (cmd === 'status') {
-  const st = { BackendState: w.state, AuthURL: w.authUrl || '', Self: { HostName: w.hostname || 'fake', TailscaleIPs: w.state === 'Running' ? ['100.64.0.7', 'fd7a::7'] : [] } };
-  if (w.login) { st.Self.UserID = 42; st.User = { 42: { LoginName: w.login } }; st.CurrentTailnet = { Name: w.tailnet || w.login }; st.Self.KeyExpiry = '2027-06-23T00:00:00Z'; }
-  console.log(JSON.stringify(st));
-} else if (cmd === 'debug') {
-  console.log(JSON.stringify({ ShieldsUp: w.shields }));
-} else if (cmd === 'set') {
-  if (w.deafShields) process.exit(1);
-  for (const a of args) if (a.startsWith('--shields-up=')) w.shields = a.endsWith('=true');
-  save();
-} else if (cmd === 'up') {
-  w.shields = args.includes('--shields-up=true');
-  if (w.instantLogin) { w.login = w.instantLogin; w.state = 'Running'; save(); process.exit(0); }
-  w.authUrl = w.upUrl || '${URL_SECRET}'; save();
-  process.stderr.write('To authenticate, visit: ${URL_SECRET}\\n');
-  setTimeout(() => process.exit(1), 5000);
-} else if (cmd === 'logout') {
-  w.login = null; w.state = 'NeedsLogin'; w.authUrl = ''; save();
-}
-`;
-
-const FAKE_LAUNCHCTL = `#!${process.execPath}
-const fs = require('fs');
-const file = process.env.FAKE_TS_WORLD;
-const w = JSON.parse(fs.readFileSync(file, 'utf8'));
-const [verb, arg] = process.argv.slice(2);
-if (verb === 'list') process.exit(w.loaded ? 0 : 113);
-w.launchctl.push(verb);
-if (verb === 'load') { if (!fs.existsSync(arg)) process.exit(1); w.loaded = true; w.daemon = true; }
-// stuck: 'unload' = only unload fails; 'all' = remove by label fails too.
-if (verb === 'unload' && !w.stuck) { w.loaded = false; w.daemon = false; }
-if (verb === 'remove') { if (w.stuck === 'all') { fs.writeFileSync(file, JSON.stringify(w)); process.exit(1); } w.loaded = false; w.daemon = false; }
-fs.writeFileSync(file, JSON.stringify(w));
-`;
 
 // daemonScript replaces the fake `tailscaled`; linked makes `tailscale` a symlink.
 function makeBottle(root, { daemonScript, linked } = {}) {
@@ -646,6 +599,86 @@ test('wiring: the HTTP route refuses remote_access even with the key', T, async 
   });
   assert.equal(res.status, 404);
   assert.deepEqual(await res.json(), { ok: false, reason: 'not_found' });
+});
+
+test('the watcher picks up a setup made by another process (the starter) and lifts the shields', T, async (t) => {
+  const w = await world(t);
+  const agent = w.make({ watchMs: 30 });
+  t.after(() => agent.stop());
+  agent.start(); // nothing set up yet
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(agent.heartbeatState(), null);
+  await w.make().handle(SETUP);
+  w.set({ login: 'owner@example.com', state: 'Running' });
+  const deadline = Date.now() + 5000;
+  while (agent.heartbeatState() !== 'connected' && Date.now() < deadline) await new Promise((r) => setTimeout(r, 30));
+  assert.equal(agent.heartbeatState(), 'connected');
+  assert.equal(w.get().shields, false);
+});
+
+test('installerStep: a take that is running refuses setup and nothing is loaded', T, async (t) => {
+  const w = await world(t);
+  w.busy.reason = 'recording';
+  const shown = [];
+  const word = await load().installerStep({ remoteAccess: w.ra, login: 'owner@example.com', show: (s) => shown.push(s), hide() {} });
+  assert.equal(word, 'busy');
+  assert.deepEqual(shown, []);
+  assert.deepEqual(w.get().launchctl, []);
+});
+
+test('installerStep: "go on" ends the wait at once and takes the link off the screen', T, async (t) => {
+  const w = await world(t);
+  const seen = [];
+  const started = Date.now();
+  const word = await load().installerStep({
+    remoteAccess: w.ra, login: 'owner@example.com', skip: Promise.resolve(),
+    show: (s) => seen.push(s), hide: () => seen.push('hidden'), waitMs: 20000, pollMs: 5000,
+  });
+  assert.equal(word, 'sign_in_needed');
+  assert.ok(seen[0].includes(URL_SECRET));
+  assert.equal(seen[1], 'hidden');
+  assert.ok(Date.now() - started < 4000);
+  assert.ok(!w.lines.join('\n').includes('TESTSIGNIN'));
+});
+
+// The starter's step asks the installed agent whether a take or an upload is running.
+test('agentBusy reads the real agent: idle, recording, paused, wrong key, no agent', { ...T, timeout: 30000 }, async (t) => {
+  const { agentBusy } = load();
+  const port = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => resolve(p)); });
+  });
+  assert.equal(await agentBusy(port, 'fake-test-key'), null, 'nothing listens: no take to protect');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-busy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env };
+  for (const key of ['POWER_STRIP_URL', 'POWER_STRIP_USER', 'POWER_STRIP_PASS', 'RECORD_POLL_URL', 'OBS_WS_URL']) delete env[key];
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: projectDir, stdio: 'ignore',
+    env: {
+      ...env, HOME: dir, BUILDING_ID: 'bench-1', RECORD_CONTROL_KEY: 'fake-test-key', PORT: String(port),
+      OBS_SOURCES: '', UPLOAD_STATE_DIR: dir, AUTO_STOP_STATE_FILE: path.join(dir, 'auto-stop.json'),
+    },
+  });
+  t.after(async () => { if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)); } });
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch (_) { /* starting */ }
+    assert.ok(Date.now() < deadline, 'agent did not start');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const op = async (name) => (await fetch(`http://127.0.0.1:${port}/record/${name}`, {
+    method: 'POST', headers: { Authorization: 'Bearer fake-test-key', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_ref: 'take-busy-1', client_code: 'member-1' }),
+  })).json();
+
+  assert.equal(await agentBusy(port, 'fake-test-key'), null, 'idle');
+  assert.equal(await agentBusy(port, 'not-the-key'), 'the agent did not answer');
+  assert.equal((await op('start')).ok, true);
+  assert.equal(await agentBusy(port, 'fake-test-key'), 'recording');
+  assert.equal((await op('pause')).ok, true);
+  assert.match(await agentBusy(port, 'fake-test-key'), /^(recording|paused)$/);
 });
 
 test('modules.txt ships remote-access.js', () => {

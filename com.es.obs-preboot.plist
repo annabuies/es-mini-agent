@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template only. install.sh fills in the user and writes it, root-owned, to /Library/LaunchDaemons. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.es.obs-preboot</string>
+
+    <key>UserName</key>
+    <string>__USER__</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__SYS_DIR__/obs-preboot.sh</string>
+        <string>__HOME__</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Library/Logs/es-obs-preboot.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/es-obs-preboot.log</string>
+</dict>
+</plist>

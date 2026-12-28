@@ -12,6 +12,9 @@
 //
 // The sign-in URL goes into setup's result only: never into a log line here, and the
 // daemon runs with its own logging off (see plistText).
+//
+// The one-line starter runs the same setup after an install (installerStep, at the end of
+// this file): the link goes to the Mini's screen only, under the same account guard.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -19,6 +22,7 @@ const fsp = require('fs/promises');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const tty = require('tty');
 const { execFile, spawn } = require('child_process');
 
 const TAILSCALE_VERSION = '1.106.7';
@@ -544,7 +548,8 @@ function createRemoteAccess(options) {
 
   async function tick() {
     const config = readConfig();
-    if (!config || config.blocked || changing) return;
+    if (!config || changing) return;
+    if (config.blocked) { cached = config.blocked; return; }
     const outcome = await withLock(async () => {
       const latest = readConfig();
       return latest && !latest.blocked ? enforce(latest) : null;
@@ -556,9 +561,11 @@ function createRemoteAccess(options) {
     if (!watching) return;
     if (watchTimer) clearTimeout(watchTimer);
     watchTimer = null;
+    // It looks again even with nothing set up: the starter sets up from its own process, and
+    // this watcher is what lowers the shields when somebody signs in after that step ended.
     const config = readConfig();
-    if (!config || config.blocked) return;
-    const delay = o.watchMs || (cached === 'connected' ? WATCH_STEADY_MS : WATCH_PENDING_MS);
+    const pending = !!config && !config.blocked && cached !== 'connected';
+    const delay = o.watchMs || (pending ? WATCH_PENDING_MS : WATCH_STEADY_MS);
     watchTimer = setTimeout(() => {
       tick().catch((e) => log('check failed: ' + safeDetail(e))).finally(schedule);
     }, delay);
@@ -575,13 +582,177 @@ function createRemoteAccess(options) {
     // setup or remove in progress: the self-update must not exit underneath it.
     running: () => !!changing,
     heartbeatState: () => cached,
+    // What a setup wrote down: whom it expects. Null on a Mini never set up.
+    stored: () => readConfig(),
   };
+}
+
+// ---------- the starter's step ----------
+// `node remote-access.js installer --plist <agent plist> --screen <terminal>
+//   [--login <account>] [--tailnet <name>]`, run by bootstrap.sh from the installed runtime.
+// It prints one line, `RA=<word>`, and nothing else. The sign-in link is written to
+// --screen only, on the terminal's alternate screen, so it leaves the window (and anything
+// copied out of it) when the step ends.
+
+const STEP_WAIT_MS = 5 * 60 * 1000;
+const STEP_POLL_MS = 3000;
+// Longer than a slow download plus the whole sign-in wait; bootstrap.sh allows a bit more.
+const STEP_DEADLINE_MS = 13 * 60 * 1000;
+const BUSY_POLL_MS = 2000;
+const BUSY_ASK_MS = 3000;
+// A Return typed ahead, before the link was on the screen, is not a "go on".
+const TYPE_AHEAD_MS = 1500;
+const ALT_SCREEN = '\u001b[?1049h\u001b[H\u001b[2J';
+const MAIN_SCREEN = '\u001b[?1049l';
+
+function signInText(login, url, waitMs) {
+  return '\nREMOTE ACCESS: sign in now\n\n'
+    + `Open this link and sign in as ${login}\n\n    ${url}\n\n`
+    + 'Only that account is accepted: any other is signed out again.\n'
+    + 'The link is on this screen only. It is not in the report.\n\n'
+    + `Waiting up to ${Math.ceil(waitMs / 60000)} minutes. Press Return to go on without waiting.\n`;
+}
+
+// One run of the step; returns the state, or why setup did not happen, as one word.
+// `show` must reach the screen only, `hide` takes it off again, `skip` resolves on "go on".
+async function installerStep({ remoteAccess, login, tailnet, show, hide, skip, waitMs = STEP_WAIT_MS, pollMs = STEP_POLL_MS }) {
+  const asked = String(login || '').trim().toLowerCase();
+  const askedTailnet = String(tailnet || '').trim().toLowerCase();
+  const config = remoteAccess.stored();
+  const now = await remoteAccess.handle({ action: 'status' });
+  const unchanged = !!config && !config.blocked
+    && (!asked || asked === config.expect_login) && (!askedTailnet || askedTailnet === config.expect_tailnet);
+  // Connected as asked: nothing is touched, so whoever is connected stays connected.
+  if (unchanged && now.state === 'connected') return 'connected';
+  // Another account or tailnet than the stored one, while somebody may be signed in: a typo
+  // would sign the working connection out, so nothing is changed.
+  const differs = !!config && !config.blocked
+    && ((!!asked && asked !== config.expect_login) || (!!askedTailnet && askedTailnet !== config.expect_tailnet));
+  // The status read itself signs a wrong account out, so then something was changed.
+  if (differs && now.state === 'wrong_account') return 'wrong_account';
+  if (differs && now.state !== 'sign_in_needed') return now.state === 'connected' ? 'connected_unchanged' : 'unchanged';
+  const expectLogin = asked || (config && config.expect_login);
+  if (!expectLogin) return now.state;
+  // A stored tailnet stays unless another one is given: a run without it must not widen
+  // what the account guard accepts.
+  const expectTailnet = askedTailnet || (config && config.expect_tailnet);
+  const result = await remoteAccess.handle({ action: 'setup', expect_login: expectLogin, expect_tailnet: expectTailnet });
+  if (result.connected) return 'connected';
+  if (!result.ok) return result.reason || 'failed';
+  if (!result.sign_in_url) return result.state;
+
+  let state = result.state;
+  let goOn = false;
+  const skipped = Promise.resolve(skip || new Promise(() => {})).then(() => { goOn = true; });
+  show(signInText(expectLogin, result.sign_in_url, waitMs));
+  try {
+    const deadline = Date.now() + waitMs;
+    while (!goOn && Date.now() < deadline) {
+      await Promise.race([sleep(pollMs), skipped]);
+      state = (await remoteAccess.handle({ action: 'status' })).state;
+      if (state === 'connected' || state === 'wrong_account') break;
+    }
+  } finally {
+    hide();
+  }
+  return state;
+}
+
+// What the running agent says, so setup keeps out of the way of a take or an upload.
+// Nothing listening means no agent, so no take.
+async function agentBusy(port, key) {
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const health = await (await fetch(base + '/health', { signal: AbortSignal.timeout(BUSY_ASK_MS) })).json();
+    if (health.state.recording) return 'recording';
+    if (health.state.paused) return 'paused';
+    const res = await fetch(base + '/record/status', {
+      method: 'POST', body: '{}', signal: AbortSignal.timeout(BUSY_ASK_MS),
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) return 'the agent did not answer';
+    const status = await res.json();
+    if (status.recording) return 'recording';
+    const queue = status.uploads;
+    return queue && (queue.queued > 0 || queue.active) ? 'uploading' : null;
+  } catch (e) {
+    return e && e.cause && e.cause.code === 'ECONNREFUSED' ? null : 'the agent did not answer';
+  }
+}
+
+// Return on the terminal. Never resolves when the screen is not one.
+function returnKey(screen) {
+  const never = { pressed: new Promise(() => {}), close() {} };
+  try {
+    const fd = fs.openSync(screen, 'r');
+    if (!tty.isatty(fd)) { fs.closeSync(fd); return never; }
+    const stream = new tty.ReadStream(fd);
+    const since = Date.now();
+    const pressed = new Promise((resolve) => {
+      stream.on('data', () => { if (Date.now() - since >= TYPE_AHEAD_MS) resolve(); });
+      stream.on('error', () => {});
+    });
+    return { pressed, close: () => stream.destroy() };
+  } catch (_) {
+    return never;
+  }
+}
+
+async function installerMain(argv, env) {
+  const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  const screen = arg('--screen') || '/dev/tty';
+  const read = await run('/usr/bin/plutil', ['-extract', 'EnvironmentVariables', 'json', '-o', '-', arg('--plist') || ''], CLI_TIMEOUT_MS);
+  const agent = read.ok ? JSON.parse(read.stdout) : {};
+  if (!agent.BUILDING_ID) return 'failed';
+  // Test hooks, honoured only with ES_BOOT_TEST=1 (like bootstrap.sh). Never set on a Mini.
+  const hook = (name) => (env.ES_BOOT_TEST === '1' ? env[name] : undefined);
+  const number = (name) => Number(hook(name)) || undefined;
+
+  let busy = await agentBusy(agent.PORT || 8787, agent.RECORD_CONTROL_KEY || '');
+  const poll = setInterval(() => {
+    agentBusy(agent.PORT || 8787, agent.RECORD_CONTROL_KEY || '').then((reason) => { busy = reason; });
+  }, BUSY_POLL_MS);
+  const remoteAccess = createRemoteAccess({
+    buildingId: agent.BUILDING_ID,
+    busyReason: () => busy,
+    log: () => {}, // stdout is the answer the starter reads
+    launchctl: hook('REMOTE_ACCESS_LAUNCHCTL'),
+    registryUrl: hook('REMOTE_ACCESS_REGISTRY_URL'),
+    platform: hook('REMOTE_ACCESS_PLATFORM'),
+    darwinMajor: number('REMOTE_ACCESS_DARWIN'),
+  });
+
+  let shown = false;
+  const write = (text) => { try { fs.appendFileSync(screen, text); } catch (_) { /* no terminal */ } };
+  const hide = () => { if (shown) write(MAIN_SCREEN); shown = false; };
+  const key = returnKey(screen);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { hide(); process.exit(130); });
+  const deadline = setTimeout(() => { hide(); process.stdout.write('RA=no_answer\n', () => process.exit(0)); }, STEP_DEADLINE_MS);
+  try {
+    return await installerStep({
+      remoteAccess, login: arg('--login'), tailnet: arg('--tailnet'), skip: key.pressed,
+      show: (text) => { shown = true; write(ALT_SCREEN + text); }, hide,
+      waitMs: number('REMOTE_ACCESS_WAIT_MS'), pollMs: number('REMOTE_ACCESS_POLL_MS'),
+    });
+  } finally {
+    clearInterval(poll);
+    clearTimeout(deadline);
+    key.close();
+  }
 }
 
 module.exports = {
   BOTTLE_SHA256,
   LABEL,
   TAILSCALE_VERSION,
+  agentBusy,
   createRemoteAccess,
   hostnameFor,
+  installerStep,
 };
+
+if (require.main === module && process.argv[2] === 'installer') {
+  // One word on stdout, whatever happens: no message that could quote the sign-in link.
+  const answer = (word) => process.stdout.write(`RA=${/^[a-z_]+$/.test(word) ? word : 'failed'}\n`, () => process.exit(0));
+  installerMain(process.argv.slice(3), process.env).then(answer, () => answer('failed'));
+}
