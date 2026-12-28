@@ -227,6 +227,7 @@ function sandbox(t, opts = {}) {
   const tools = path.join(root, 'tools');
   const obsApp = path.join(root, 'Applications', 'OBS.app');
   const sysPlugins = path.join(root, 'Library', 'obs-studio', 'plugins');
+  const ndiDir = path.join(root, 'usr', 'local', 'lib');
   fs.mkdirSync(tools, { recursive: true });
   fs.writeFileSync(path.join(state, 'served-brew-installer.sh'), BREW_INSTALLER, { mode: 0o755 });
   fs.writeFileSync(path.join(state, 'brew-stub'), BREW, { mode: 0o755 });
@@ -256,7 +257,7 @@ function sandbox(t, opts = {}) {
   const tty = path.join(root, 'tty');
   fs.writeFileSync(tty, '');
   const sb = {
-    root, home, state, tmp, tty, boot, bin, tools, obsApp, sysPlugins,
+    root, home, state, tmp, tty, boot, bin, tools, obsApp, sysPlugins, ndiDir,
     // What the Mac already has. The default sandbox is a fully prepared Mini; { fresh: true } has nothing.
     brewPresent() { fs.copyFileSync(path.join(state, 'brew-stub'), path.join(tools, 'brew')); fs.chmodSync(path.join(tools, 'brew'), 0o755); },
     toolsPresent() {
@@ -267,10 +268,12 @@ function sandbox(t, opts = {}) {
       fs.mkdirSync(path.join(obsApp, 'Contents'), { recursive: true });
       fs.writeFileSync(path.join(obsApp, 'Contents', 'Info.plist'), '');
     },
-    obsSetUp() {   // the by-hand part: both plugins, WebSocket listening
+    obsSetUp() {   // the by-hand part: both plugins, the NDI runtime, WebSocket listening
       const dir = path.join(home, 'Library', 'Application Support', 'obs-studio', 'plugins');
       fs.mkdirSync(path.join(dir, 'source-record.plugin'), { recursive: true });
       fs.mkdirSync(path.join(sysPlugins, 'distroav.plugin'), { recursive: true });
+      fs.mkdirSync(ndiDir, { recursive: true });
+      fs.writeFileSync(path.join(ndiDir, 'libndi.dylib'), '');
       fs.rmSync(path.join(state, 'ws-off'), { force: true });
     },
     calls() { return fs.existsSync(path.join(state, 'calls.log')) ? fs.readFileSync(path.join(state, 'calls.log'), 'utf8').trim().split('\n') : []; },
@@ -307,7 +310,7 @@ ${runtime ? `<key>WorkingDirectory</key><string>${esc(runtime.dir)}</string>
         env: {
           PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: tmp,
           ES_BOOT_TEST: '1', ES_BOOT_TTY: tty, FAKE_STATE: state, LANG: 'C.UTF-8',
-          ES_BOOT_TOOL_DIR: tools, ES_BOOT_OBS_APP: obsApp, ES_BOOT_SYS_PLUGINS: sysPlugins,
+          ES_BOOT_TOOL_DIR: tools, ES_BOOT_OBS_APP: obsApp, ES_BOOT_SYS_PLUGINS: sysPlugins, ES_BOOT_NDI_DIR: ndiDir,
           // Should a test reach remote-access.js: never the real launchctl, never a download.
           REMOTE_ACCESS_LAUNCHCTL: path.join(bin, 'launchctl'), REMOTE_ACCESS_REGISTRY_URL: 'http://127.0.0.1:1',
           ...opts.env,
