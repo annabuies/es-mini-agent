@@ -31,6 +31,8 @@
 # Options:
 #   --code [XXXX-XXXX]  setup code for a brand-new Mini (asked for when left out)
 #   --storage <file>    storage settings from Anna (Cloudflare R2); they win over the cloud's
+#   --list-obs-backups  the saved OBS settings on this Mini (changes nothing)
+#   --restore-obs [dir] put saved OBS settings back (OBS closed; passed to install.sh)
 #   --check             print what this Mac has and lacks, change nothing, then stop
 #   --dry-run           check everything, change nothing, use no setup code
 #   --no-relay          skip the preview relay
@@ -87,6 +89,8 @@ Options:
   --storage <file>    storage settings from Anna (Cloudflare R2); no setup code needed
   --remote-login <account>   set up remote access: the account Anna signs in with
   --remote-tailnet <name>    with --remote-login: accept only this Tailscale network
+  --list-obs-backups  the saved OBS settings on this Mini (changes nothing)
+  --restore-obs [dir] put saved OBS settings back (quit OBS first)
   --check             print what this Mac has and lacks, change nothing, then stop
   --dry-run           check everything, change nothing, use no setup code
   --no-relay          skip the preview relay
@@ -459,6 +463,7 @@ main() {
   local STORAGE="" STORAGE_GIVEN=0
   local RA_LOGIN="" RA_TAILNET="" RA_GIVEN=0 RA_TAILNET_GIVEN=0
   local CODE="" CODE_ASK=0 DRY=0 NO_RELAY=0 ROLLBACK=0 ROLLBACK_DIR="" CHECK=0
+  local OBS_OP="" OBS_DIR=""
   local PREP_DID="" SUDO_KEEP="" NEED_TOOLS=0 NEED_OBS=0 NEED_POWER=0
   # Set the moment the cloud accepts a code (the room's key is bound then): every stop after it says so.
   local CODE_USED="not used" REPORTED=0
@@ -479,6 +484,10 @@ main() {
       --rollback)
         ROLLBACK=1
         if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then ROLLBACK_DIR="$2"; shift; fi ;;
+      --list-obs-backups) OBS_OP="${OBS_OP:+two}"; OBS_OP="${OBS_OP:---list-obs-backups}" ;;
+      --restore-obs)
+        OBS_OP="${OBS_OP:+two}"; OBS_OP="${OBS_OP:---restore-obs}"
+        if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then OBS_DIR="$2"; shift; fi ;;
       -h|--help) boot_usage; return 0 ;;
       *) boot_usage >&2; printf '\n%s[error]%s unknown option: %s\n' "$RED" "$RST" "$1" >&2; return 1 ;;
     esac
@@ -497,6 +506,13 @@ main() {
     if [ "$CODE_USED" != "not used" ]; then printf 'The setup code is used up: ask Anna for a new one.\n' >&2; REPORTED=1; fi
     exit 1
   }
+
+  # The saved OBS settings: install.sh does the work, with nothing else asked for or changed.
+  if [ -n "$OBS_OP" ]; then
+    [ "$OBS_OP" != two ] || stop "use --list-obs-backups or --restore-obs, one of them"
+    [ "$CHECK$DRY$ROLLBACK$CODE_ASK$STORAGE_GIVEN$RA_GIVEN$RA_TAILNET_GIVEN" = 0000000 ] && [ -z "$CODE" ] \
+      || stop "$OBS_OP goes on its own: leave out the other options"
+  fi
 
   # ---------- --check: the list, nothing else (before any file or folder is made) ----------
   if [ "$CHECK" = 1 ]; then
@@ -563,7 +579,10 @@ main() {
   local PL="$HOME/Library/LaunchAgents/com.es.mini-agent.plist" FRESH=1
   [ -f "$PL" ] && FRESH=0
   local MODE
-  if [ "$ROLLBACK" = 1 ]; then MODE=rollback
+  if [ -n "$OBS_OP" ]; then
+    [ "$FRESH" = 0 ] || stop "this Mini has no ES agent yet, so there are no saved OBS settings on it"
+    MODE=obs
+  elif [ "$ROLLBACK" = 1 ]; then MODE=rollback
   elif [ "$FRESH" = 0 ]; then MODE=update
   else MODE=new; fi
 
@@ -614,6 +633,13 @@ main() {
   [ "$got" = "$ES_BOOT_INSTALLER_SHA256" ] \
     || stop "install.sh SHA-256 MISMATCH: expected $ES_BOOT_INSTALLER_SHA256, got $got. Do not continue; tell Anna."
   ok "install.sh SHA-256 matches the release"
+
+  if [ "$MODE" = obs ]; then
+    local obs_args=("$OBS_OP") obs_rc=0
+    [ -z "$OBS_DIR" ] || obs_args=("$OBS_OP" "$OBS_DIR")
+    /bin/bash "$WORK/install.sh" "${obs_args[@]}" </dev/null || obs_rc=$?
+    exit "$obs_rc"
+  fi
 
   # ---------- 4. setup code (new Mini) ----------
   local CFG="$WORK/settings.env" BUILDING="" ASKED="" OBS_PW_READ=0

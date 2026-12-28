@@ -426,6 +426,38 @@ test('--dry-run on a new Mini uses no code and passes --dry-run with placeholder
   assert.match(r.out, /agent: DRY RUN/);
 });
 
+test('--list-obs-backups and --restore-obs go to install.sh alone: no code, no questions, no relay', SKIP, (t) => {
+  const sb = sandbox(t);
+  sb.existingMini();
+  sb.cert();
+  for (const args of [['--list-obs-backups'], ['--restore-obs'], ['--restore-obs', '/Users/x/es-backups/mini-1']]) {
+    const r = sb.run(args);
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(sb.read('install-argv').trim().split('\n'), args);
+    assert.equal(sb.has('relay-env'), false, 'the relay is not touched');
+    assert.equal(sb.has('enroll-body'), false);
+  }
+  sb.set('install-mode', 'stopped');
+  assert.equal(sb.run(['--restore-obs']).code, 1, 'the installer\'s exit code is the starter\'s');
+  fs.rmSync(path.join(sb.state, 'install-argv'));
+  for (const extra of [['--code', CODE], ['--rollback'], ['--storage', 'x.env'], ['--dry-run'], ['--check'],
+    ['--remote-login', 'a@example.com'], ['--list-obs-backups']]) {
+    const r = sb.run(['--restore-obs', ...extra]);
+    assert.equal(r.code, 1, `${extra}: ${r.out}`);
+    assert.equal(sb.has('install-argv'), false, `${extra}: install.sh is not run`);
+    noSecrets(r.out, 'output');
+  }
+});
+
+test('--restore-obs on a Mini with no agent stops before anything is installed or downloaded', SKIP, (t) => {
+  const sb = sandbox(t, { fresh: true });
+  const r = sb.run(['--restore-obs']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /no saved OBS settings on it/);
+  assert.equal(sb.has('install-argv'), false);
+  assert.deepEqual(sb.calls(), []);
+});
+
 test('--rollback passes through (with a folder) and skips the relay', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();

@@ -36,7 +36,11 @@
 #   --dry-run         do steps 1-4 and print the plan; write nothing
 #   --rollback [dir]  restore the newest (or given) ~/es-backups/mini-* plist and read back
 #   --obs-launcher    also install/refresh the OBS login launcher
-#   --yes             do not ask before the swap
+#   --list-obs-backups  the saved OBS settings: folder, room, whether each copy checks out
+#   --restore-obs [dir]  put saved OBS settings back (default: the newest install backup that
+#                     checks out). OBS closed, nothing recording or uploading. The settings
+#                     from just before are saved first; nothing is deleted; plugins stay.
+#   --yes             do not ask before the swap (or the restore)
 #   --advise-only     continue even if Homebrew, OBS, its plugins or disk space are missing
 #   --agent-down-ok   continue when a plist exists but the agent does not answer (Anna only)
 #   --local           bench only: package this checkout's HEAD and install it (no network)
@@ -67,10 +71,11 @@ WARNINGS=""
 CR="$(printf '\r')"; NL='
 '
 
-usage() { sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 # ---------- arguments ----------
 DRY_RUN=0; ROLLBACK=0; ROLLBACK_DIR=""; INSTALL_OBS_LAUNCHER=0; YES=0; LOCAL=0
+OBS_LIST=0; OBS_RESTORE=0; OBS_RESTORE_DIR=""
 ADVISE_ONLY=0; AGENT_DOWN_OK=0
 SET_LINES=""          # newline-separated KEY=VALUE (no arrays: bash 3.2 + set -u)
 add_set() {
@@ -92,6 +97,10 @@ while [ $# -gt 0 ]; do
       ROLLBACK=1
       if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then ROLLBACK_DIR="$2"; shift; fi ;;
     --obs-launcher) INSTALL_OBS_LAUNCHER=1 ;;
+    --list-obs-backups) OBS_LIST=1 ;;
+    --restore-obs)
+      OBS_RESTORE=1
+      if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then OBS_RESTORE_DIR="$2"; shift; fi ;;
     --yes) YES=1 ;;
     --local) LOCAL=1 ;;
     --advise-only) ADVISE_ONLY=1 ;;
@@ -412,6 +421,148 @@ confirm() {
   IFS= read -r ans < /dev/tty || true
   [ "$ans" = "yes" ] || die "not confirmed (you typed something other than yes)."
 }
+
+# ---------- saved OBS settings ----------
+# A backup folder holds obs-studio/ and obs-studio.sha256. Install runs write them to
+# mini-<UTC>/; a restore first writes the current ones to obs-<UTC>/, which --rollback never
+# picks. Only settings are copied back: plugins are programs, and an older copy of one must
+# not replace a newer one. File contents are never printed (stream key, OBS password).
+obs_sums() {   # <settings folder>: hashes of every settings file, logs and crash marks left out
+  (cd "$1" && find . -type f ! -path './logs/*' ! -path './crashes/*' ! -path './.sentinel/*' ! -path './profiler_data/*' -exec shasum -a 256 {} + | sort -k2)
+}
+obs_wanted() { awk 'substr($0, 67, 10) != "./plugins/"' "$1"; }   # "<64 hex>  ./path"
+obs_checks_out() {   # <backup folder>: every settings file is there and matches its hash
+  local list
+  [ -f "$1/obs-studio.sha256" ] && [ -d "$1/obs-studio" ] || return 1
+  list="$(obs_wanted "$1/obs-studio.sha256")" || return 1
+  [ -n "$list" ] || return 1
+  printf '%s\n' "$list" | (cd "$1/obs-studio" && shasum -a 256 -c - >/dev/null 2>&1)
+}
+backup_room() {   # <backup folder>
+  local r=""
+  if [ -f "$1/com.es.mini-agent.plist" ]; then r="$("$PB" -c 'Print :EnvironmentVariables:BUILDING_ID' "$1/com.es.mini-agent.plist" 2>/dev/null || true)"
+  elif [ -f "$1/room.txt" ]; then r="$(head -1 "$1/room.txt")"; fi
+  printf '%s' "${r:-unknown}"
+}
+list_obs_backups() {
+  local d n=0 state
+  for d in "$BACKUPS"/mini-* "$BACKUPS"/obs-*; do
+    [ -f "$d/obs-studio.sha256" ] || continue
+    if obs_checks_out "$d"; then state=ok; else state=damaged; fi
+    printf '%s  room %s · settings check: %s\n' "$d" "$(backup_room "$d")" "$state"
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || printf 'No saved OBS settings on this Mini. Each install or update of a set-up Mini saves a copy.\n'
+}
+newest_obs_backup() {
+  local d best=""
+  for d in "$BACKUPS"/mini-*; do
+    if obs_checks_out "$d"; then best="$d"; fi
+  done
+  [ -n "$best" ] && printf '%s' "$best"
+}
+# Anything that could be writing the settings, or about to open OBS.
+obs_closed_or_die() {
+  local p held busy=""
+  if pgrep -x OBS >/dev/null 2>&1 || pgrep -x obs >/dev/null 2>&1; then
+    die "OBS is open. Quit OBS (OBS > Quit OBS), then run this again."
+  fi
+  p="$(launchd_pid com.es.obs-launcher)"
+  [[ ! "$p" =~ ^[0-9]+$ ]] || busy=1
+  for held in "$APP_SUPPORT/obs-launcher.lock"/*; do   # a --recover run the agent started
+    p="${held##*/}"
+    if [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then busy=1; fi
+  done
+  [ -z "$busy" ] || die "the OBS launcher is still at work and may open OBS. Wait two minutes, quit OBS if it opened, then run this again."
+}
+read_agent_access() {   # PORT, RCK and node from the live plist, for the busy guard
+  PORT=8787; RCK=""
+  if [ -f "$PL" ]; then
+    PORT="$("$PB" -c 'Print :EnvironmentVariables:PORT' "$PL" 2>/dev/null || echo 8787)"
+    RCK="$("$PB" -c 'Print :EnvironmentVariables:RECORD_CONTROL_KEY' "$PL" 2>/dev/null || true)"
+  fi
+  NODE_BIN="$(find_node "$("$PB" -c 'Print :ProgramArguments:0' "$PL" 2>/dev/null || true)" || true)"
+  [ -n "$NODE_BIN" ] || die "Node 22+ not found (needed to ask the agent whether it is busy)"
+}
+RESTORE_SAVE=""
+restore_failed() {   # files have started to change: say how to get the saved ones back
+  err "$1"
+  printf '\n%s%sSTOPPED PART WAY: the OBS settings are mixed. Do not open OBS.%s Put the earlier ones back with:\n  --restore-obs "%s"\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_SAVE" 1>&2
+  exit 1
+}
+do_restore_obs() {
+  local bk="$OBS_RESTORE_DIR" save room here rel n=0 line want
+  [ -n "$bk" ] || bk="$(newest_obs_backup || true)"
+  [ -n "$bk" ] || die "there are no verified OBS settings to put back under $BACKUPS (see --list-obs-backups)"
+  bk="${bk%/}"
+  obs_checks_out "$bk" || die "$bk has no verified OBS settings (missing or changed files); not using it (see --list-obs-backups)"
+  read_agent_access
+  guard_busy "restore OBS"
+  obs_closed_or_die
+  room="$(backup_room "$bk")"
+  here="$("$PB" -c 'Print :EnvironmentVariables:BUILDING_ID' "$PL" 2>/dev/null || true)"
+  if [ -n "$here" ] && [ "$room" != "$here" ]; then
+    warn "this copy is from room $room and this Mini is room $here: it brings that room's cameras and stream settings"
+  fi
+  info "OBS settings to put back: $bk (room $room)"
+  if [ "$YES" = 0 ]; then
+    confirm "Replace the OBS settings on this Mini with this copy?"
+    guard_busy "restore OBS"   # again: the answer can take a while
+    obs_closed_or_die
+  fi
+
+  save="$BACKUPS/obs-$TS"
+  mkdir -p "$BACKUPS"; chmod 700 "$BACKUPS"
+  mkdir "$save" || die "backup folder already exists: $save (wait a second, then run this again)"
+  chmod 700 "$save"
+  mkdir "$save/obs-studio"
+  [ -z "$here" ] || printf '%s\n' "$here" > "$save/room.txt"
+  : > "$save/obs-studio.sha256"
+  if [ -d "$OBS_SETTINGS" ]; then
+    obs_sums "$OBS_SETTINGS" > "$WORK/now.sha256" || die "could not read the current OBS settings, so nothing was replaced"
+    obs_wanted "$WORK/now.sha256" > "$save/obs-studio.sha256"
+    while IFS= read -r line; do
+      rel="${line#*  ./}"
+      mkdir -p "$(dirname "$save/obs-studio/$rel")"
+      cp -p "$OBS_SETTINGS/$rel" "$save/obs-studio/$rel" || die "could not save a current settings file; nothing was replaced"
+    done < "$save/obs-studio.sha256"
+    [ ! -s "$save/obs-studio.sha256" ] || obs_checks_out "$save" || die "the copy of the current settings does not verify; nothing was replaced"
+  fi
+  ok "current settings saved: $save"
+
+  RESTORE_SAVE="$save"
+  want="$WORK/want.sha256"
+  obs_wanted "$bk/obs-studio.sha256" > "$want"
+  while IFS= read -r line; do
+    rel="${line#*  ./}"
+    case "/$rel/" in */../*) restore_failed "a path in the saved list leaves the settings folder" ;; esac
+    mkdir -p "$(dirname "$OBS_SETTINGS/$rel")" || restore_failed "could not make a folder for $rel"
+    cp -p "$bk/obs-studio/$rel" "$OBS_SETTINGS/$rel.es-new.$$" && mv -f "$OBS_SETTINGS/$rel.es-new.$$" "$OBS_SETTINGS/$rel" \
+      || restore_failed "could not put back $rel"
+    n=$((n + 1))
+  done < "$want"
+  (cd "$OBS_SETTINGS" && shasum -a 256 -c "$want" >/dev/null 2>&1) || restore_failed "the restored settings do not match the saved copy"
+
+  cat <<EOF
+
+${GRN}${BOLD}OBS SETTINGS RESTORED${RST}
+===== ES MINI OBS RESTORE REPORT =====
+result: RESTORED
+files: $n, each checked
+from: $bk (room $room)
+settings from just before: $save
+left as they are: plugins, logs, files that are not in the copy
+next: open OBS and check every camera and mic. A WebSocket password changed since this copy comes back old.
+time (UTC): $TS
+======================================
+EOF
+}
+
+if [ "$OBS_LIST" = 1 ] || [ "$OBS_RESTORE" = 1 ]; then
+  [ "$ROLLBACK$DRY_RUN$INSTALL_OBS_LAUNCHER" = 000 ] || die "--list-obs-backups and --restore-obs go on their own"
+  if [ "$OBS_RESTORE" = 1 ]; then do_restore_obs; else list_obs_backups; fi
+  exit 0
+fi
 
 if [ "$ROLLBACK" = 1 ]; then
   if [ -n "$ROLLBACK_DIR" ]; then BK_RB="$ROLLBACK_DIR"; else BK_RB="$(newest_backup || true)"; fi

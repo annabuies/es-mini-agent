@@ -56,6 +56,15 @@ Then, on an install or update:
 
 Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
 
+**Put OBS settings back.** Every install or update of a set-up Mini saves a verified copy of OBS's settings first. A brand-new install has nothing to save yet, so run the update line once more after the test take. When OBS was changed by hand or lost its settings, quit OBS, then:
+
+```bash
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --list-obs-backups
+curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs
+```
+
+The first lists the copies (folder, room, whether each checks out). The second puts back the newest install copy that checks out, or the folder you name after `--restore-obs`. It asks for `yes`. It refuses while something is recording, paused or uploading, while OBS or its launcher is running, or when the copy fails its hashes. The settings from just before are saved to `~/es-backups/obs-<time>/` first, and the report names that folder: the same command with it undoes the restore. Nothing is deleted, plugins and logs are left as they are, and no file contents are printed. A copy from another room brings that room's cameras and stream settings (it warns). An OBS WebSocket password changed since the copy comes back old.
+
 **What happens underneath.** The line fetches `bootstrap.sh`: `evrybdystudios.com/install/mini` redirects to the `bootstrap.sh` of **one pinned release** (`INSTALL_MINI_RELEASE` in the es-site-edge Worker, changed only in a reviewed release step; never GitHub's "latest"). The release's values are stamped into it. It:
 
 1. checks macOS, Apple silicon, not sudo, and a terminal to answer in;
