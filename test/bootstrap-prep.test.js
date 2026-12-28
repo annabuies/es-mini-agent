@@ -72,7 +72,7 @@ test('run twice: nothing is reinstalled; after OBS is set up the same line finis
   assert.equal(done.code, 0, done.out);
   assert.equal(installs(sb).length, first);
   assert.equal(sudoCalls(sb).length, 3);
-  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}"}`);
+  assert.equal(sb.read('enroll-body'), `{"code":"${CODE}","accepts":["S3_ENDPOINT"]}`);
   assert.match(done.out, /agent: SUCCESS/);
   assert.match(done.out, /^prep installed: nothing$/m);
 });
