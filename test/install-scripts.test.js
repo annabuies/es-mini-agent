@@ -615,10 +615,10 @@ test('outside a cold login there is no audio wait and aud stays unknown', LAUNCH
   assert.equal(r.state.aud, null);
 });
 
-test('agent release version is 2026.12.25-1 (server.js and package.json; remote access)', () => {
+test('agent release version is 2026.12.28-1 (server.js and package.json; standard install)', () => {
   const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
-  assert.match(server, /const AGENT_VERSION = '2026\.12\.25-1';/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.25-1');
+  assert.match(server, /const AGENT_VERSION = '2026\.12\.28-1';/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.28-1');
 });
 
 test('modules.txt ships every local module server.js needs, followed through every require', () => {
