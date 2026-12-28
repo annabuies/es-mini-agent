@@ -810,7 +810,12 @@ main() {
   local CHK_UP="not checked" CHK_LIGHTS="not checked" CHK_MICS="not checked" pv
   pval() { /usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:$1" "$PL" 2>/dev/null || true; }
   if [ "$DRY" = 1 ]; then CHK_UP="not checked (dry run)"; CHK_LIGHTS="$CHK_UP"; CHK_MICS="$CHK_UP"
-  elif [ "$ROLLBACK" = 1 ] || [ ! -f "$PL" ]; then :
+  elif [ "$ROLLBACK" = 1 ]; then :
+  # The plist only says what the new agent will do when the install finished. After a failed
+  # or stopped one the old agent runs on, so no line may say "on".
+  elif [[ "$RESULT" != SUCCESS && "$RESULT" != ALREADY* && "$RESULT" != DONE* ]]; then
+    CHK_UP="not checked (the install did not finish)"; CHK_LIGHTS="$CHK_UP"; CHK_MICS="$CHK_UP"
+  elif [ ! -f "$PL" ]; then :
   else
     pv="$(pval S3_ENDPOINT)"; [ -n "$pv" ] || pv="$(pval R2_ENDPOINT)"
     if [ -z "$(pval S3_BUCKET)$(pval R2_BUCKET)" ]; then CHK_UP="missing: no upload bucket, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1

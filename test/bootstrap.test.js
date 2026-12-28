@@ -242,6 +242,22 @@ test('report room check (update): nothing set says missing, never blank', SKIP, 
   assert.match(r.out, /^mics: Mic 1 to Mic 4 \(the default four\)$/m);
 });
 
+test('report room check: a failed or stopped install says not checked, never on (audit P2-1)', SKIP, (t) => {
+  for (const [mode, agent] of [['rolledback', 'FAILED, ROLLED BACK'], ['stopped', 'STOPPED (nothing changed)']]) {
+    const sb = sandbox(t);
+    sb.existingMini('florence-1', { S3_BUCKET: 'es-recordings', S3_ENDPOINT: 'https://0123abcd.r2.cloudflarestorage.com',
+      S3_ACCESS_KEY_ID: SECRETS.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: SECRETS.S3_SECRET_ACCESS_KEY,
+      POWER_STRIP_URL: '192.168.1.250', POWER_STRIP_USER: 'admin', AUDIO_MICS: 'Mic 1,Mic 2' });
+    sb.set('install-mode', mode);
+    const r = sb.run([], '');
+    assert.ok(r.out.includes(`agent: ${agent}`), r.out);
+    for (const line of ['uploads', 'lights', 'mics']) {
+      assert.match(r.out, new RegExp(`^${line}: not checked \\(the install did not finish\\)$`, 'm'), `${mode} ${line}`);
+    }
+    assert.doesNotMatch(r.out, /NEXT for uploads/);
+  }
+});
+
 test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();
