@@ -138,7 +138,11 @@ if [ -n "$SELF" ] && [ -f "$SELF" ]; then SCRIPT_DIR="$(cd "$(dirname "$SELF")" 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/es-mini-install.XXXXXX")"
 chmod 700 "$WORK"
-cleanup() { rm -rf "$WORK"; }
+OBS_LOCK=""
+cleanup() {
+  rm -rf "$WORK"
+  [ -z "$OBS_LOCK" ] || rmdir "${OBS_LOCK:?}/${$:?}" "${OBS_LOCK:?}" 2>/dev/null || true
+}
 trap cleanup EXIT
 
 # ---------- small node helpers (values never printed) ----------
@@ -444,12 +448,19 @@ backup_room() {   # <backup folder>
   elif [ -f "$1/room.txt" ]; then r="$(head -1 "$1/room.txt")"; fi
   printf '%s' "${r:-unknown}"
 }
+backup_date() {   # <backup folder>: the UTC time in its name
+  local n="${1##*/}"
+  n="${n#*-}"
+  if [[ "$n" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})[0-9]{2}Z$ ]]; then
+    printf '%s-%s-%s %s:%s UTC' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"
+  else printf 'unknown'; fi
+}
 list_obs_backups() {
   local d n=0 state
   for d in "$BACKUPS"/mini-* "$BACKUPS"/obs-*; do
     [ -f "$d/obs-studio.sha256" ] || continue
     if obs_checks_out "$d"; then state=ok; else state=damaged; fi
-    printf '%s  room %s · settings check: %s\n' "$d" "$(backup_room "$d")" "$state"
+    printf '%s  saved %s · room %s · settings check: %s\n' "$d" "$(backup_date "$d")" "$(backup_room "$d")" "$state"
     n=$((n + 1))
   done
   [ "$n" -gt 0 ] || printf 'No saved OBS settings on this Mini. Each install or update of a set-up Mini saves a copy.\n'
@@ -461,19 +472,32 @@ newest_obs_backup() {
   done
   [ -n "$best" ] && printf '%s' "$best"
 }
+obs_running() { pgrep -x OBS >/dev/null 2>&1 || pgrep -x obs >/dev/null 2>&1; }
 # Anything that could be writing the settings, or about to open OBS.
 obs_closed_or_die() {
   local p held busy=""
-  if pgrep -x OBS >/dev/null 2>&1 || pgrep -x obs >/dev/null 2>&1; then
+  if obs_running; then
     die "OBS is open. Quit OBS (OBS > Quit OBS), then run this again."
   fi
   p="$(launchd_pid com.es.obs-launcher)"
   [[ ! "$p" =~ ^[0-9]+$ ]] || busy=1
   for held in "$APP_SUPPORT/obs-launcher.lock"/*; do   # a --recover run the agent started
     p="${held##*/}"
-    if [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then busy=1; fi
+    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" != "$$" ] && kill -0 "$p" 2>/dev/null; then busy=1; fi
   done
   [ -z "$busy" ] || die "the OBS launcher is still at work and may open OBS. Wait two minutes, quit OBS if it opened, then run this again."
+}
+# The launcher's own lock, held for the restore, so no login run or obs_recover opens OBS
+# while the files change. Let go on every exit; a dead holder's entry is cleared first.
+take_obs_lock() {
+  local lock="$APP_SUPPORT/obs-launcher.lock" held
+  mkdir -p "$lock"
+  for held in "$lock"/*; do
+    held="${held##*/}"
+    if [[ "$held" =~ ^[0-9]+$ ]] && ! kill -0 "$held" 2>/dev/null; then rmdir "${lock:?}/${held:?}" 2>/dev/null || true; fi
+  done
+  mkdir "$lock/$$" || die "could not take the OBS launcher's lock, so nothing was replaced"
+  OBS_LOCK="$lock"
 }
 read_agent_access() {   # PORT, RCK and node from the live plist, for the busy guard
   PORT=8787; RCK=""
@@ -485,9 +509,10 @@ read_agent_access() {   # PORT, RCK and node from the live plist, for the busy g
   [ -n "$NODE_BIN" ] || die "Node 22+ not found (needed to ask the agent whether it is busy)"
 }
 RESTORE_SAVE=""
+RESTORE_LINE='curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs'
 restore_failed() {   # files have started to change: say how to get the saved ones back
   err "$1"
-  printf '\n%s%sSTOPPED PART WAY: the OBS settings are mixed. Do not open OBS.%s Put the earlier ones back with:\n  --restore-obs "%s"\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_SAVE" 1>&2
+  printf '\n%s%sSTOPPED PART WAY: the OBS settings are mixed. Do not open OBS.%s Put the earlier ones back with:\n  %s "%s"\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_LINE" "$RESTORE_SAVE" 1>&2
   exit 1
 }
 do_restore_obs() {
@@ -504,12 +529,19 @@ do_restore_obs() {
   if [ -n "$here" ] && [ "$room" != "$here" ]; then
     warn "this copy is from room $room and this Mini is room $here: it brings that room's cameras and stream settings"
   fi
-  info "OBS settings to put back: $bk (room $room)"
-  if [ "$YES" = 0 ]; then
-    confirm "Replace the OBS settings on this Mini with this copy?"
-    guard_busy "restore OBS"   # again: the answer can take a while
-    obs_closed_or_die
+  local older="If OBS was already wrong when this copy was saved, do not use it: name an older folder."
+  if [ -z "$OBS_RESTORE_DIR" ]; then
+    info "saved OBS settings on this Mini (with no folder named, the newest install copy that checks out is used):"
+    list_obs_backups
+    warn "a copy saved after OBS was already wrong is wrong too. If that can be so, name an older folder after --restore-obs"
   fi
+  info "OBS settings to put back: $bk (saved $(backup_date "$bk"), room $room)"
+  if [ "$YES" = 0 ]; then
+    confirm "Replace the OBS settings on this Mini with this copy? $older"
+    guard_busy "restore OBS"   # again: the answer can take a while
+  fi
+  take_obs_lock
+  obs_closed_or_die   # with the lock held, so no launcher run can start behind this check
 
   save="$BACKUPS/obs-$TS"
   mkdir -p "$BACKUPS"; chmod 700 "$BACKUPS"
@@ -542,6 +574,11 @@ do_restore_obs() {
     n=$((n + 1))
   done < "$want"
   (cd "$OBS_SETTINGS" && shasum -a 256 -c "$want" >/dev/null 2>&1) || restore_failed "the restored settings do not match the saved copy"
+  if obs_running; then
+    err "OBS was opened while the settings were being put back, so they are not proven."
+    printf '\n%s%sNOT RESTORED.%s Quit OBS, then run this again:\n  %s "%s"\nSettings from just before: %s\nSend Anna this whole window.\n' "$RED" "$BOLD" "$RST" "$RESTORE_LINE" "$bk" "$save" 1>&2
+    exit 1
+  fi
 
   cat <<EOF
 

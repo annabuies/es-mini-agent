@@ -893,3 +893,90 @@ test('--restore-obs changes nothing while recording, paused, uploading, OBS open
     assert.match(list.out, /settings check: damaged$/m, list.out);
   } finally { await sb.close(); }
 });
+
+// cp, as the restore uses it, with a look around while the first files are being put back.
+const CP_SHIM = `#!/bin/bash
+for last; do :; done
+case "$last" in *.es-new.*)
+  S="$FAKE_STATE"
+  ls "$HOME/Library/Application Support/es-mini-agent/obs-launcher.lock" > "$S/lock-seen" 2>/dev/null
+  echo "$PPID" > "$S/installer-pid"
+  if [ -f "$S/run-launcher" ] && [ ! -f "$S/launcher-rc" ]; then
+    ES_OBS_STARTUP_WAIT_S=0 ES_OBS_AUDIO_WAIT_S=0 ES_OBS_AUDIO_DEVICES= /bin/bash "$(cat "$S/run-launcher")" --recover > "$S/launcher.log" 2>&1
+    echo $? > "$S/launcher-rc"
+  fi
+  [ -f "$S/obs-opens-mid-copy" ] && : > "$S/obs-open"
+  [ -f "$S/cp-fails" ] && exit 1
+  ;;
+esac
+exec /bin/cp "$@"
+`;
+async function watchedRoom() {
+  const room = await savedRoom();
+  const { sb } = room;
+  fs.writeFileSync(path.join(sb.bin, 'cp'), CP_SHIM, { mode: 0o755 });
+  // The launcher opens OBS with \`open\`: never the real one in a test.
+  fs.writeFileSync(path.join(sb.bin, 'open'), '#!/bin/sh\n[ "$1" = -Ra ] && exit 0\necho "open $*" >> "$FAKE_STATE/opened"\n', { mode: 0o755 });
+  const lock = path.join(sb.home, 'Library', 'Application Support', 'es-mini-agent', 'obs-launcher.lock');
+  const flag = (name, text = '') => fs.writeFileSync(path.join(sb.stateDir, name), text);
+  const state = (name) => fs.readFileSync(path.join(sb.stateDir, name), 'utf8').trim();
+  room.put('basic/scenes/My Room.json', '{"scenes":["changed by hand"]}');
+  return { ...room, lock, flag, state };
+}
+
+test('--restore-obs holds the launcher\'s lock, so a recover run during the copy opens nothing', SKIP, async () => {
+  const { sb, lock, flag, state, restore } = await watchedRoom();
+  try {
+    fs.mkdirSync(path.join(lock, '999999'), { recursive: true });   // left by a run that died
+    flag('run-launcher', path.join(projectDir, 'obs-launcher.sh'));
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: RESTORED$/m);
+    assert.equal(state('lock-seen'), state('installer-pid'), 'the only holder is the restore');
+    assert.equal(state('launcher-rc'), '3', state('launcher.log'));
+    assert.ok(!fs.existsSync(path.join(sb.stateDir, 'opened')), 'OBS was not opened');
+    assert.ok(!fs.existsSync(lock), 'the lock is let go');
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs does not say RESTORED when OBS was opened during the copy', SKIP, async () => {
+  const { sb, bk, lock, flag, restore } = await watchedRoom();
+  try {
+    flag('obs-opens-mid-copy');
+    const r = await restore();
+    assert.equal(r.code, 1, r.out);
+    assert.doesNotMatch(r.out, /^result: RESTORED$/m);
+    assert.match(r.out, /OBS was opened while the settings were being put back/);
+    assert.ok(r.out.includes(`bash -s -- --restore-obs "${bk}"`), r.out);
+    assert.ok(!fs.existsSync(lock));
+    quiet(r.out);
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs that stops part way prints the whole line that puts the earlier settings back', SKIP, async () => {
+  const { sb, lock, flag, restore } = await watchedRoom();
+  try {
+    flag('cp-fails');
+    const r = await restore();
+    assert.equal(r.code, 1, r.out);
+    const [save] = saves(sb);
+    assert.ok(r.out.includes(`curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --restore-obs "${save}"`), r.out);
+    assert.ok(!fs.existsSync(lock));
+  } finally { await sb.close(); }
+});
+
+test('--restore-obs with no folder shows the copies with their dates and warns that the newest may be wrong', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, bk, restore } = room;
+  try {
+    const listed = new RegExp(`^${bk}  saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC · room bench-1 · settings check: ok$`, 'm');
+    const r = await restore();
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, listed);
+    assert.match(r.out, /a copy saved after OBS was already wrong is wrong too/);
+    await new Promise((done) => setTimeout(done, 1100));
+    const named = await restore([bk]);
+    assert.equal(named.code, 0, named.out);
+    assert.doesNotMatch(named.out, listed, 'a named folder needs no list');
+  } finally { await sb.close(); }
+});
