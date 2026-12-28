@@ -49,7 +49,7 @@ test('every copy block is a command from bootstrap.sh\'s usage text, and all thr
 test('the paths use the right command: new Mini twice with --code, update with none', () => {
   const section = (id) => html.slice(html.indexOf(`<h2 id="${id}"`), html.indexOf('<h2', html.indexOf(`<h2 id="${id}"`) + 4) + 1 || undefined);
   const codes = (id) => blocks.filter((b) => section(id).includes(`id="${b.id}"`)).map((b) => b.code.replace(`curl -fsSL ${INSTALL_URL} | bash`, '').trim());
-  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --check', '-s -- --code']);
+  assert.deepEqual(codes('mini'), ['-s -- --code', '-s -- --check', '-s -- --code', '']);
   assert.deepEqual(codes('update'), ['']);
   assert.deepEqual(codes('ipad'), []);
 });
@@ -155,4 +155,27 @@ test('a bad room check asks for the report, not a second run that only re-reads 
   assert.match(text, /"not usable"\? Send me .*I fix it from my side/);
   // The per-mic Audio Track boxes exist only in OBS's Advanced output mode.
   assert.match(text, /Output Mode\s*, choose\s+Advanced\s*\.[\s\S]*At Audio Track/);
+});
+
+test('nobody leaves before the take came back and the screen was opened; what each new step asks', () => {
+  const mini = html.slice(html.indexOf('<div data-flow="mini">'), html.indexOf('<div data-flow="ipad">'));
+  const titles = [...mini.matchAll(/<h3 tabindex="-1">([^<]+)<\/h3>/g)].map((m) => m[1]);
+  const at = (title) => { const i = titles.indexOf(title); assert.ok(i >= 0, `missing step: ${title}`); return i; };
+  assert.ok(at('Let me reach the Mini') < at('Run the same line again'), 'the settings are on before the report reads them');
+  assert.ok(at('Check it worked') < at('One test take'));
+  assert.ok(at('One test take') < at('Pull the plug'));
+  assert.ok(at('Pull the plug') < at('Run the line once more'), 'the saved OBS settings are the tested ones');
+  assert.equal(at('Before you leave'), titles.length - 1);
+  assert.match(text, /Nobody leaves before the test take came back edited and I have opened the Mini's screen from my desk/);
+  assert.match(mini, /bookmark it/);
+  assert.match(mini, /href="https:\/\/api\.evrybdystudios\.com\/guide"/);
+  // the report words the page quotes are the ones the scripts print
+  for (const said of ['REMOTE ACCESS: sign in now']) {
+    assert.ok(mini.includes(said) && fs.readFileSync(path.join(projectDir, 'remote-access.js'), 'utf8').includes(said), said);
+  }
+  assert.ok(mini.includes('Remote access: the account I sign in with') && boot.includes('Remote access: the account Anna signs in with'));
+  for (const line of ['remote access: connected', 'screen sharing: on', 'automatic login: on', 'FileVault: off']) assert.ok(mini.includes(line), line);
+  assert.ok(mini.includes('OBS settings backup: copied and verified'));
+  assert.match(installer, /^OBS settings backup: \$OBS_BACKUP$/m);
+  assert.match(installer, /OBS_BACKUP="copied and verified"/);
 });

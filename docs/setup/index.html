@@ -86,7 +86,7 @@ dd{margin:0}
 <h1>What are you setting up?</h1>
 <p class="resume" id="resume" hidden><a href="#mini">Continue</a></p>
 <nav class="paths" aria-label="Setups">
-<a href="#mini"><div><strong>New Mac mini</strong><span>9 short steps, about 50 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
+<a href="#mini"><div><strong>New Mac mini</strong><span>14 short steps, about 75 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 <a href="#ipad"><div><strong>Room iPad</strong><span>2 steps, about 10 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 <a href="#update"><div><strong>Update a Mini that is already set up</strong><span>1 step, about 5 minutes</span></div><i aria-hidden="true">&rarr;</i></a>
 </nav>
@@ -168,6 +168,15 @@ dd{margin:0}
 <div class="see"><span class="k">You should see</span><p>Each mic with one tick, each on its own track. Write down the mic names in track order: you type them in the next step.</p></div>
 <div class="fail"><span class="k">If you see something else</span><p>Send me a screenshot of the Advanced Audio Properties window.</p></div>
 </section>
+<section class="step" data-next="Done, next">
+<h3 tabindex="-1">Let me reach the Mini</h3>
+<p>So that I can fix things from my desk, and the Mini comes back by itself after a restart. All three are in <b>System Settings</b>.</p>
+<ol><li><b>General</b>, then <b>Sharing</b>: switch <b>Screen Sharing</b> on.</li>
+<li><b>Users &amp; Groups</b>: at <b>Automatically log in as</b>, choose this Mini's user.</li>
+<li><b>Privacy &amp; Security</b>, then <b>FileVault</b>: it must be off.</li></ol>
+<div class="see"><span class="k">You should see</span><p>Screen Sharing on, the user's name next to automatic login, FileVault off.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>The property will not allow one of these, or a setting is greyed out? Stop and tell me.</p></div>
+</section>
 <section class="step" data-next="I answered them, next">
 <h3 tabindex="-1">Run the same line again</h3>
 <p>Back in Terminal. Paste it, press <kbd>Return</kbd>.</p>
@@ -180,7 +189,9 @@ dd{margin:0}
 <div><dt>Camera web login</dt><dd>The user name you type to open a camera's settings page in a browser. Don't know it? Press <kbd>Return</kbd> and tell me. If you type a user name, it asks for the password next.</dd></div>
 <div><dt>Power strip for the room lights</dt><dd>Type its address. The numbers are enough, like <b>192.168.1.40</b>: it adds http:// for you. Then its user name and password. No power strip in this room? Press <kbd>Return</kbd>.</dd></div>
 <div><dt>Mics in OBS</dt><dd>Type the mic names in track order, with commas, like <b>Mic 1,Mic 2</b>. Four mics (Mic 1 to Mic 4)? Press <kbd>Return</kbd>.</dd></div>
+<div><dt>Remote access: the account I sign in with</dt><dd>I send it to you on Slack. Type it as written.</dd></div>
 <div><dt>Type yes and press Return</dt><dd>Type <b>yes</b></dd></div>
+<div><dt>REMOTE ACCESS: sign in now</dt><dd>Near the end a web link shows. Copy it and send it to me on Slack, only to me. I open it and sign in. It waits 5 minutes. If I don't answer, press <kbd>Return</kbd>: the rest goes on, and I ask you to run a line for it later.</dd></div>
 </dl>
 <p><b>Paste the code only into Terminal.</b> Not into email or a note. Cover it before you take a screenshot.</p>
 <div class="fail"><span class="k">If you see something else</span><p>It says the code is not valid or used up? Message me for a new one. It shows the OBS list again? Open OBS and run the line again.</p></div>
@@ -188,8 +199,37 @@ dd{margin:0}
 <section class="step" data-next="It says DONE">
 <h3 tabindex="-1">Check it worked</h3>
 <p>Look at the last lines in Terminal.</p>
-<div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". In the report above it: "uploads: on", "lights: power strip http://" and the address, and "mics:" with the names you typed. Tell me, and I check that the room shows online and turn on the lights for its bookings.</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>"uploads: missing", or "lights: missing" when the room has a power strip, or "not usable"? Send me the report, everything from "===== ES MINI INSTALL REPORT =====" to the end. I fix it from my side. If I send you a storage file, the report says which line to run. Anything else: send me the same. No report? Send the whole window, with the setup code covered.</p></div>
+<div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". In the report above it: "uploads: on", "lights: power strip http://" and the address, and "mics:" with the names you typed. Also "remote access: connected", "screen sharing: on", "automatic login: on" and "FileVault: off". Tell me, and I check that the room shows online and turn on the lights for its bookings.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>"uploads: missing", or "lights: missing" when the room has a power strip, or "not usable"? Send me the report, everything from "===== ES MINI INSTALL REPORT =====" to the end. I fix it from my side. A line that says "wrong" or "missing" goes to me the same way. If I send you a storage file, the report says which line to run. Anything else: send me the same. No report? Send the whole window, with the setup code covered.</p></div>
+</section>
+<section class="step" data-next="Recorded, next">
+<h3 tabindex="-1">One test take</h3>
+<p>Only when the check above is right. In the app, on the room iPad or your phone, start a recording for this room. Talk into <b>each mic in turn</b>, about 90 seconds in all, then stop. No iPad yet? Set it up first (the Room iPad steps), then come back.</p>
+<p>How the app works: <a href="https://api.evrybdystudios.com/guide" target="_blank" rel="noreferrer">api.evrybdystudios.com/guide</a></p>
+<div class="see"><span class="k">You should see</span><p>The take stops. Tell me. I check that the files arrived and that every mic has sound. The edit comes back later: wait for my word.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>It does not start or does not stop? Send me a photo of the screen.</p></div>
+</section>
+<section class="step" data-next="It came back, next">
+<h3 tabindex="-1">Pull the plug</h3>
+<p>Only when nothing is booked, and after the take has uploaded. Leave OBS open. Unplug the Mini and the cameras, wait ten seconds, plug them back in. <b>Touch nothing</b> for 3 minutes.</p>
+<div class="see"><span class="k">You should see</span><p>The Mini is on, OBS is open by itself with no question on the screen, and the cameras show their usual angle. Tell me, and I check the mics from my side.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>OBS asks about Safe Mode, stays closed, or a camera points the wrong way? Do not click. Send me a photo.</p></div>
+</section>
+<section class="step" data-next="It says DONE, next">
+<h3 tabindex="-1">Run the line once more</h3>
+<p>With no code this time. It saves a copy of the finished OBS settings, so they can be put back if someone changes them.</p>
+<div class="copy"><code id="c-again">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-again">Copy</button></div>
+<p>Type <b>yes</b> when it asks.</p>
+<div class="see"><span class="k">You should see</span><p>"DONE" at the end. Above it, "OBS settings backup: copied and verified", and no line that says "wrong".</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end.</p></div>
+</section>
+<section class="step" data-next="All done">
+<h3 tabindex="-1">Before you leave</h3>
+<ol><li>On every computer people use for their episodes, open <b>api.evrybdystudios.com</b> and bookmark it.</li>
+<li>Send the property's manager this link, it shows how the app works: <a href="https://api.evrybdystudios.com/guide" target="_blank" rel="noreferrer">api.evrybdystudios.com/guide</a></li>
+<li><b>Nobody leaves before the test take came back edited and I have opened the Mini's screen from my desk.</b> Ask me about both.</li></ol>
+<div class="see"><span class="k">You should see</span><p>My word on Slack that the edit came back and that I have the screen.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>You have to go before that? Tell me first.</p></div>
 </section>
 </div>
 
@@ -230,7 +270,7 @@ dd{margin:0}
 
 <div class="done" id="done" hidden>
 <h3 id="done-title">Done</h3>
-<p data-done="mini">Tell me it says DONE. I check that the room shows online, and turn on the lights for its bookings.</p>
+<p data-done="mini">Tell me you are done. I turn on the lights for the room's bookings.</p>
 <p data-done="ipad">Tell me the iPad is on the waiting screen.</p>
 <p data-done="update">Nothing else to do.</p>
 <a href="#">Set up something else</a>

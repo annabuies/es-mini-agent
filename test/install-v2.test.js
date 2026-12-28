@@ -813,6 +813,22 @@ function quiet(out) {
   noSecrets(out);
 }
 
+test('running the line again on a set-up Mini saves the finished OBS settings (same version, with the launcher)', SKIP, async () => {
+  const room = await savedRoom();
+  const { sb, put } = room;
+  try {
+    put('basic/scenes/My Room.json', '{"scenes":["finished"]}');
+    await new Promise((done) => setTimeout(done, 1100)); // backups are named by the second
+    const r = await sb.run(V2, ['--yes', '--obs-launcher'], sb.v2env());
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^result: SUCCESS$/m);
+    assert.match(r.out, /^OBS settings backup: copied and verified$/m);
+    const newest = fs.readdirSync(sb.backups).filter((n) => n.startsWith('mini-')).sort().pop();
+    assert.equal(fs.readFileSync(path.join(sb.backups, newest, 'obs-studio', 'basic', 'scenes', 'My Room.json'), 'utf8'), '{"scenes":["finished"]}');
+    quiet(r.out);
+  } finally { await sb.close(); }
+});
+
 test('--restore-obs puts the saved settings back, saves the current ones first, deletes nothing, leaves plugins', SKIP, async () => {
   const room = await savedRoom();
   const { sb, bk, put, read, restore, obs } = room;
