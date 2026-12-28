@@ -209,6 +209,36 @@ test('power strip typed with https or junk: asked again (3 tries), then skipped;
   assert.match(r.out, /power strip: skipped/);
 });
 
+test('boot_strip_url takes only an address the agent reaches as typed (audit P2-3)', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'es-strip-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fns = path.join(root, 'fns.sh');
+  // The starter without its last line (main "$@"), so its functions can be called alone.
+  fs.writeFileSync(fns, fs.readFileSync(TEMPLATE, 'utf8').trimEnd().split('\n').slice(0, -1).join('\n'));
+  const strip = (typed) => spawnSync('/bin/bash', ['-c', '. "$0"; boot_strip_url "$1"', fns, typed], { encoding: 'utf8' });
+  const { readPowerConfig } = require('../power');
+  // [typed, the address the agent ends up at]
+  for (const [typed, origin] of [
+    ['192.168.1.40', 'http://192.168.1.40'], ['http://10.0.0.5:8080/', 'http://10.0.0.5:8080'],
+    ['192.168.001.007', 'http://192.168.1.7'], ['255.255.255.255:65535', 'http://255.255.255.255:65535'],
+    ['strip.local', 'http://strip.local'], ['dli-2.lan:81', 'http://dli-2.lan:81'],
+  ]) {
+    const r = strip(typed);
+    assert.equal(r.status, 0, typed);
+    assert.equal(readPowerConfig({ POWER_STRIP_URL: r.stdout }).baseUrl, origin, typed);
+  }
+  for (const typed of [
+    '192.168.1.40:99999', '192.168.1.40:65536', '192.168.1.40:0', '999.999.1.1', '192.168.1.256', '1.2.3.4.5',
+    '192.168.1', // the agent would read it as 192.168.0.1
+    '192.168.001.040', '192.168.1.010', // and these as .32 and .8
+    '192.168.1.4O', '0xC0.168.1.1',
+  ]) {
+    const r = strip(typed);
+    assert.equal(r.status, 1, `${typed} -> ${r.stdout}`);
+    assert.equal(r.stdout, '', typed);
+  }
+});
+
 test('mics typed wrong: asked again; a good answer after that is kept', SKIP, (t) => {
   const sb = sandbox(t);
   const r = sb.run(['--code', CODE], `\n${TYPED.obs}\n\n\nMic 1;Mic 2\nMic 1,Mic 2\n`);

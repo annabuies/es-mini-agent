@@ -284,9 +284,10 @@ boot_obs_ws_password() {
 
 # Power strip address as people type it: "192.168.1.250", "http://192.168.1.250/" or with a
 # port. Prints http://host[:port], or fails. https:// and other schemes fail: the strip speaks
-# plain http, and the agent (power.js) drops anything else (The Florence, 2026-12-17).
+# plain http, and the agent (power.js) drops anything else (The Florence, 2026-12-17). So does
+# an address the agent would drop or read as another one (192.168.1 is 192.168.0.1 to it).
 boot_strip_url() {
-  local s="$1"
+  local s="$1" host port="" part
   s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"
   case "$s" in
     [Hh][Tt][Tt][Pp]://*) s="${s#*://}" ;;
@@ -295,6 +296,17 @@ boot_strip_url() {
   s="${s%%/*}"
   # A dotted address only (192.168.1.40, strip.local), so a stray word is never taken as one.
   [[ "$s" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(:[0-9]{1,5})?$ ]] || return 1
+  host="${s%%:*}"
+  if [ "$host" != "$s" ]; then
+    port="${s#*:}"
+    { [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || return 1
+  fi
+  # A name ends in a part that starts with a letter. Anything else must be four numbers, 0 to
+  # 255. A leading zero means octal to the agent, so only 00 to 007 are the number typed.
+  if ! [[ "${host##*.}" =~ ^[A-Za-z] ]]; then
+    part='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]|0{1,2}[0-7])'
+    [[ "$host" =~ ^($part\.){3}$part$ ]] || return 1
+  fi
   printf 'http://%s' "$s"
 }
 
