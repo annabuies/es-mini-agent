@@ -54,6 +54,8 @@ Then, on an install or update:
 | `INSTALL FAILED` | the agent did not read back; it was put back on the old version automatically | send Anna the whole window |
 | `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |
 
+**The read-back lines.** After a finished install or update, `ES MINI STARTER REPORT` ends with one line per thing a visit used to find by eye, read by the installed agent's `room-report.js` (it changes nothing): OBS version, how OBS last started, macOS, the audio interface and both sample rates, the mics OBS has against the room's list, the NDI runtime, whether the recording shares the stream's encoder, restart after a power cut, and the boot job. Each says `ok`, `wrong`, `missing` or `not checked`. `ok` covers only what was read: sound is proven by the test take, never by this report. The room's people limit is set in the app and always reads `not checked`. With OBS closed, its three lines read `not checked`: open OBS and run the line again. The stream server and key are never asked for.
+
 Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. `--rollback` puts the previous agent back. `--help` lists them.
 
 **Put OBS settings back.** Every install or update of a set-up Mini saves a verified copy of OBS's settings first. A brand-new install has nothing to save yet, so run the update line once more after the test take. When OBS was changed by hand or lost its settings, quit OBS, then:

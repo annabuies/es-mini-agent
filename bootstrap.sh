@@ -442,6 +442,23 @@ boot_remote_access() {
   esac
 }
 
+# What a visit used to find by eye: OBS, sound, mics, NDI, stream, power. The installed
+# agent's room-report.js reads it (read only) and prints one line each. Only lines of that
+# shape are shown, and no answer is said as such.
+# boot_room_report <plist> <scratch folder>
+boot_room_report() {
+  local pl="$1" out="$2/room-report.out" wd node
+  wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$pl" 2>/dev/null || true)"
+  node="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$pl" 2>/dev/null || true)"
+  if [ -z "$wd" ] || [ ! -f "$wd/room-report.js" ] || [ ! -x "$node" ]; then
+    printf 'room read-back: not checked (no installed agent that has it)\n'; return 0
+  fi
+  : > "$out"
+  { boot_timed 90 "$node" "$wd/room-report.js" --plist "$pl" </dev/null >"$out" 2>/dev/null; } 2>/dev/null || true
+  grep -E '^[A-Za-z][A-Za-z -]*: (ok|wrong|missing|not checked)( \(.*\))?$' "$out" \
+    || printf 'room read-back: not checked (no answer)\n'
+}
+
 boot_code_norm() {   # normalise like the server: upper case, no spaces, dash after 4 characters
   local c
   c="$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -d ' \t\r\n')"
@@ -994,6 +1011,12 @@ main() {
     elif pv="$(boot_mic_list "$pv")"; then CHK_MICS="$pv"
     else CHK_MICS="not usable: the agent checks the default four (tell Anna)"; fi
   fi
+  local ROOM_LINES="room read-back: $CHK_UP"
+  if [[ "$CHK_UP" != "not checked"* ]] && [ "$ROLLBACK" = 0 ] && [ -f "$PL" ]; then
+    info "room read-back: reading OBS, sound and power settings"
+    ROOM_LINES="$(boot_room_report "$PL" "$WORK")"
+  elif [ "$ROLLBACK" = 1 ]; then ROOM_LINES="room read-back: not checked (rollback)"
+  fi
   REPORTED=1
   cat <<EOF
 
@@ -1013,6 +1036,7 @@ remote access: $CHK_RA
 screen sharing: $CHK_SHARING
 automatic login: $CHK_AUTOLOGIN
 FileVault: $CHK_FILEVAULT
+$ROOM_LINES
 time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ==================================
 EOF

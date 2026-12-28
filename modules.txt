@@ -6,6 +6,7 @@
 # server.js stays LAST: self-update copies in list order, so an interrupted update leaves the
 # old server.js (which does not need the new files), never a new one missing a module.
 # So a module must keep working with the previous server.js.
+# 2026-12-28: room-report.js added (read back by the starter after an install; the agent never loads it).
 # 2026-12-25: camera-comeback.js, obs-recover.js added (preset 1 when a camera returns; op obs_recover).
 # 2026-12-25: remote-access.js added (op remote_access: remote access without a visit).
 # 2026-11-02: auto-stop.js added (Build 46: booked-session overrun auto-stop).
@@ -39,4 +40,5 @@ remote-access.js
 room-state.js
 camera-comeback.js
 obs-recover.js
+room-report.js
 server.js
