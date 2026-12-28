@@ -819,8 +819,12 @@ main() {
   else
     pv="$(pval S3_ENDPOINT)"; [ -n "$pv" ] || pv="$(pval R2_ENDPOINT)"
     if [ -z "$(pval S3_BUCKET)$(pval R2_BUCKET)" ]; then CHK_UP="missing: no upload bucket, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1
-    elif [ -n "$pv" ]; then CHK_UP="on (${pv#https://})"
-    else CHK_UP="missing: no storage address, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1; fi
+    elif [ -z "$pv" ]; then CHK_UP="missing: no storage address, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1
+    # The agent uploads only with both keys as well (server.js isStorageConfigured). Presence
+    # only: a key is never put in a variable or on a line.
+    elif [ -z "$(pval S3_ACCESS_KEY_ID)$(pval R2_ACCESS_KEY_ID)" ] || [ -z "$(pval S3_SECRET_ACCESS_KEY)$(pval R2_SECRET_ACCESS_KEY)" ]; then
+      CHK_UP="missing: no storage keys, recordings stay on this Mini (tell Anna)"; NEED_STORAGE=1
+    else CHK_UP="on (${pv#https://})"; fi
     pv="$(pval POWER_STRIP_URL)"
     if [ -z "$pv" ]; then CHK_LIGHTS="missing: no power strip address, the app cannot switch the lights"
     elif pv="$(boot_strip_url "$pv")"; then

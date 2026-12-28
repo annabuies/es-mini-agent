@@ -258,6 +258,36 @@ test('report room check: a failed or stopped install says not checked, never on 
   }
 });
 
+test('report room check: uploads says on only with bucket, address and both keys (audit P2-2)', SKIP, (t) => {
+  const base = { S3_BUCKET: 'es-recordings', S3_ENDPOINT: 'https://0123abcd.r2.cloudflarestorage.com' };
+  const id = SECRETS.S3_ACCESS_KEY_ID;
+  const secret = SECRETS.S3_SECRET_ACCESS_KEY;
+  const report = (env) => {
+    const sb = sandbox(t);
+    sb.existingMini('bench-9', env);
+    sb.set('install-mode', 'already');
+    const r = sb.run([], '');
+    assert.equal(r.code, 0, r.out);
+    noSecrets(r.out, 'report');
+    return r.out;
+  };
+  for (const [label, env] of [
+    ['no keys', base],
+    ['no secret', { ...base, S3_ACCESS_KEY_ID: id }],
+    ['no key id', { ...base, S3_SECRET_ACCESS_KEY: secret }],
+    ['empty values', { ...base, S3_ACCESS_KEY_ID: '', S3_SECRET_ACCESS_KEY: '' }],
+  ]) {
+    const out = report(env);
+    assert.match(out, /^uploads: missing: no storage keys, recordings stay on this Mini \(tell Anna\)$/m, label);
+    assert.match(out, /NEXT for uploads/, label);
+  }
+  // The agent takes either spelling of each name (server.js), so the report does too.
+  for (const env of [
+    { ...base, S3_ACCESS_KEY_ID: id, S3_SECRET_ACCESS_KEY: secret },
+    { R2_BUCKET: 'b', R2_ENDPOINT: base.S3_ENDPOINT, R2_ACCESS_KEY_ID: id, R2_SECRET_ACCESS_KEY: secret },
+  ]) assert.match(report(env), /^uploads: on \(0123abcd\.r2\.cloudflarestorage\.com\)$/m);
+});
+
 test('update path (existing plist): no code, no questions, no settings file, no --obs-launcher', SKIP, (t) => {
   const sb = sandbox(t);
   sb.existingMini();
