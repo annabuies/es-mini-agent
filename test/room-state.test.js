@@ -41,3 +41,16 @@ test('obs block: unknown is left out, a missing or garbled state file gives st n
   assert.equal(warnings.length, 1);
   assert.equal(room.diag().iface.rate_mismatch, true);
 });
+
+test('the Mac facts for diag: each one yes, no or not known', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mac-facts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const loginItemsPath = path.join(dir, 'login-items.json');
+  const { readMacFacts } = require('../room-state');
+  const exec = async (cmd) => (cmd === 'defaults' ? 'room\n' : ' autorestart          1\n');
+  const before = await readMacFacts({ exec, alive: async (n) => n === 'loopbackd', loginItemsPath, user: 'room' });
+  assert.deepEqual(before, { auto_login: true, auto_restart: true, loopback_running: true, obs_in_login_items: null, login_items_checked_at: null });
+  fs.writeFileSync(loginItemsPath, '{"obs":true,"at":"2026-12-29T23:10:00Z"}\n');
+  const listed = await readMacFacts({ exec: async () => null, alive: async () => false, loginItemsPath, user: 'room' });
+  assert.deepEqual(listed, { auto_login: null, auto_restart: null, loopback_running: false, obs_in_login_items: true, login_items_checked_at: '2026-12-29T23:10:00Z' });
+});

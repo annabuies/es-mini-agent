@@ -42,8 +42,8 @@ curl -fsSL https://evrybdystudios.com/install/mini | bash -s -- --check
 Then, on an install or update:
 
 1. Read the plan it prints, **type `yes`**, press Return.
-2. Wait about a minute. The end says `DONE` and shows three blocks: `ES MINI INSTALL REPORT`, the preview relay (or "skipped"), and `ES MINI STARTER REPORT`.
-3. **Send Anna everything from `===== ES MINI INSTALL REPORT =====` to the end.** It has names, versions and folders only, never a password, key or code.
+2. Wait about a minute. If macOS asks whether Terminal may control System Events, click **Allow** (the line waits 30 seconds, then goes on without it). The end says `DONE` and then one block, `ES MINI STARTER REPORT`.
+3. **Send Anna everything between `===== ES MINI STARTER REPORT =====` and `===== END OF REPORT =====`.** The `rollback:` line is inside it. It has names, versions and folders only, never a password, key or code.
 
 | It ends with | Means | Do |
 |---|---|---|
@@ -55,6 +55,8 @@ Then, on an install or update:
 | `AGENT DONE, RELAY FAILED` | the agent is fine; only the preview relay failed (it never touches the agent) | send Anna the whole window |
 
 **The read-back lines.** After a finished install or update, `ES MINI STARTER REPORT` ends with one line per thing a visit used to find by eye, read by the installed agent's `room-report.js` (it changes nothing): OBS version, how OBS last started, macOS, the audio interface and both sample rates, the mics OBS has against the room's list, the NDI runtime, whether the recording shares the stream's encoder, restart after a power cut, and the boot job. Each says `ok`, `wrong`, `missing` or `not checked`. `ok` covers only what was read: sound is proven by the test take, never by this report. The room's people limit is set in the app and always reads `not checked`. With OBS closed, its three lines read `not checked`: open OBS and run the line again. The stream server and key are never asked for.
+
+**Sound speed and Login Items.** A finished install or update also sets the audio interface to 48000 Hz when it differs (`sound speed:`), and takes OBS out of Login Items (`login items:`), because only the launcher may open OBS. Where macOS does not allow that, the line names the clicks. A dry run, a rollback or a stopped install touches neither.
 
 Other options (after `bash -s --`): `--check` (above). `--dry-run` checks everything and changes nothing (it uses no code). `--no-relay` skips the relay. A Mini that runs a newer agent than the release is left alone (`STOPPED: nothing was changed`); `--allow-older` installs over it, only when Anna says so. `--rollback` puts the previous agent back. `--help` lists them.
 
@@ -106,6 +108,7 @@ Do this in **Terminal on the Mac mini itself** (not over SSH, not from another c
    ```
    SUCCESS: agent <VERSION> is running from /Users/<you>/es-mini-agent-runtimes/<VERSION>-<commit>
    ===== ES MINI INSTALL REPORT =====
+   (the block's lines, down to the closing =====)
    ```
 
    If it says **STOPPED**, nothing was changed. Read the line above it (for example "the agent is RECORDING": wait for the room to be free) and run the same line again. If it says **FAILURE, ROLLED BACK**, the Mini is back on the old version: send Anna the whole window.

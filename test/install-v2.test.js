@@ -1005,3 +1005,24 @@ test('--restore-obs with no folder shows the copies with their dates and warns t
     assert.doesNotMatch(named.out, listed, 'a named folder needs no list');
   } finally { await sb.close(); }
 });
+
+// ---------------------------------------------------------------- one report block (29 Dec)
+
+test('(g) for the one line, v2 writes its report to a file, not the screen, and the rollback line runs as written', SKIP, async () => {
+  const sb = await sandbox();
+  try {
+    const file = path.join(sb.root, 'report.txt');
+    const r = await sb.run(V2, ['--yes'], sb.v2env({ ES_MINI_REPORT_OUT: file }));
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /ES MINI INSTALL REPORT|Send Anna|rollback: /);
+    const report = fs.readFileSync(file, 'utf8');
+    assert.match(report, /ES MINI INSTALL REPORT/);
+    const line = report.split('\n').find((l) => l.startsWith('rollback: ')).slice('rollback: '.length);
+    assert.doesNotMatch(line, /[\\"‘’“”]/);
+    // As a person would paste it: the shell splits it into the script and the backup folder.
+    const words = execFileSync('/bin/bash', ['-c', `set -- ${line}; printf '%s\\n' "$@"`]).toString().trim().split('\n');
+    assert.deepEqual(words.map((w) => path.basename(w)).slice(0, 3), ['bash', 'install.sh', '--rollback']);
+    assert.ok(fs.existsSync(words[1]) && fs.statSync(words[3]).isDirectory(), line);
+    noSecrets(report);
+  } finally { await sb.close(); }
+});

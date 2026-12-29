@@ -104,7 +104,7 @@ function installed(t, { report: withReport = true } = {}) {
   const sb = sandbox(t);
   const dir = path.join(sb.root, 'runtime');
   fs.mkdirSync(dir);
-  for (const f of withReport ? ['room-report.js', 'obs-control.js', 'audio-check.js', 'evo-audio.js', 'room-state.js'] : []) {
+  for (const f of withReport ? ['room-report.js', 'obs-control.js', 'audio-check.js', 'mic-watch.js', 'audio-health.js', 'evo-audio.js', 'room-state.js'] : []) {
     fs.copyFileSync(path.join(projectDir, f), path.join(dir, f));
   }
   fs.writeFileSync(path.join(sb.bin, 'system_profiler'), `#!/bin/sh\nprintf '%b' '${AUDIO(96000, 48000).replace(/\n/g, '\\n')}'\n`, { mode: 0o755 });

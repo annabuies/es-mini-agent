@@ -413,6 +413,65 @@ boot_mac_states() {
   else CHK_FILEVAULT="not checked (no answer)"; fi
 }
 
+# The interface at 48000 Hz, by the installed agent's audio-rate.js: it waits for a running
+# agent to set it, and writes itself only when no agent answers (never while OBS may be
+# recording). Prints its one line. $1 = plist, $2 = scratch folder.
+boot_sound_speed() {
+  local pl="$1" out="$2/sound.out" wd node
+  wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$pl" 2>/dev/null || true)"
+  node="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$pl" 2>/dev/null || true)"
+  if [ -z "$wd" ] || [ ! -f "$wd/audio-rate.js" ] || [ ! -x "$node" ]; then
+    printf 'sound speed: not checked (no installed agent that has it)\n'; return 0
+  fi
+  : > "$out"
+  # Over a minute when the running agent has yet to set the speed.
+  { boot_timed 120 "$node" "$wd/audio-rate.js" --fix --plist "$pl" </dev/null >"$out" 2>/dev/null; } 2>/dev/null || true
+  grep -E '^sound speed: (ok|wrong|missing|not checked)( \(.*\))?$' "$out" \
+    || printf 'sound speed: not checked (no answer)\n'
+}
+
+# OBS under Open at Login starts a second OBS beside the launcher. Removing it goes through
+# System Events, which macOS may answer with a permission window: the call is cut off after
+# $3 seconds, so nothing ever waits on a window. Puts the state in CHK_LOGIN.
+# boot_login_items <osascript or ''> <state file for the agent's diag> <seconds> <scratch folder>
+boot_login_items() {
+  local bin="$1" state="$2" max="$3" out="$4/login.out" word="" listed=""
+  local clicks="System Settings > General > Login Items: if OBS is under Open at Login, select it and press the minus button"
+  if [ -n "$bin" ] && [ -x "$bin" ]; then
+    : > "$out"
+    { boot_timed "$max" "$bin" >"$out" 2>/dev/null <<'EOF'; } 2>/dev/null || true
+with timeout of 25 seconds
+  tell application "System Events"
+    set found to false
+    repeat with itemName in {"OBS", "OBS.app", "OBS Studio"}
+      if (name of every login item) contains (itemName as text) then
+        set found to true
+        delete login item (itemName as text)
+      end if
+    end repeat
+    set still to false
+    repeat with itemName in {"OBS", "OBS.app", "OBS Studio"}
+      if (name of every login item) contains (itemName as text) then set still to true
+    end repeat
+  end tell
+end timeout
+if still then return "ES_LOGIN=still"
+if found then return "ES_LOGIN=removed"
+return "ES_LOGIN=none"
+EOF
+    word="$(sed -n 's/^ES_LOGIN=\([a-z]*\)$/\1/p' "$out" | tail -1)"
+  fi
+  case "$word" in
+    none) CHK_LOGIN="ok (OBS is not under Open at Login)"; listed=false ;;
+    removed) CHK_LOGIN="ok (OBS was under Open at Login and was removed)"; listed=false ;;
+    still) CHK_LOGIN="wrong (OBS is still under Open at Login. $clicks)"; listed=true ;;
+    *) CHK_LOGIN="not checked (macOS did not allow it. Look in $clicks)" ;;
+  esac
+  # What the agent's diag reports later; it cannot ask macOS this itself.
+  [ -z "$listed" ] || { mkdir -p "$(dirname "$state")" \
+    && printf '{"obs":%s,"at":"%s"}\n' "$listed" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$state"; } 2>/dev/null || true
+}
+
 # Sets up or checks remote access with the installed agent's own remote-access.js, and puts
 # the state in CHK_RA. The sign-in link goes from that program to the screen only: nothing it
 # prints is shown, and only its one RA=<word> line is read.
@@ -506,7 +565,14 @@ main() {
   local BOOT_TOOL_DIRS=(/opt/homebrew/bin /usr/local/bin)
   local BOOT_OBS_APP="/Applications/OBS.app" BOOT_SYS_PLUGINS="/Library/Application Support/obs-studio/plugins"
   local BOOT_NDI_DIRS=(/usr/lib /usr/lib64 /usr/local/lib)
+  local BOOT_OSASCRIPT="/usr/bin/osascript" LOGIN_MAX=30
   if [ "${ES_BOOT_TEST:-}" = "1" ]; then
+    # Under test nothing asks or changes this machine's Login Items or sound devices.
+    BOOT_OSASCRIPT="${ES_BOOT_OSASCRIPT:-}"
+    LOGIN_MAX="${ES_BOOT_LOGIN_MAX:-10}"
+    export ES_OSASCRIPT="${ES_BOOT_SOUND_OSASCRIPT:-/usr/bin/false}"
+    # Nor does it look for this machine's OBS: "no OBS process" unless a test says otherwise.
+    export ES_PGREP="${ES_BOOT_SOUND_PGREP:-/usr/bin/false}"
     TTY_IN="${ES_BOOT_TTY:-/dev/tty}"
     TTY_OUT="${ES_BOOT_SCREEN:-$TTY_IN.screen}"
     RA_MAX="${ES_BOOT_RA_MAX:-60}"
@@ -899,19 +965,22 @@ main() {
     fi
   fi
   info "running install.sh ${args[*]:-}"
+  local INSTALL_REPORT="$WORK/install-report.txt"
   set +e
   if [ -s "$CFG" ]; then
     ES_MINI_VERSION="$ES_BOOT_VERSION" ES_MINI_COMMIT="$ES_BOOT_COMMIT" ES_MINI_TAR_SHA256="$ES_BOOT_TAR_SHA256" \
-      ES_MINI_CONFIG="$CFG" /bin/bash "$WORK/install.sh" ${args[@]+"${args[@]}"} </dev/null 2>&1 | tee "$WORK/install.log"
+      ES_MINI_CONFIG="$CFG" ES_MINI_REPORT_OUT="$INSTALL_REPORT" /bin/bash "$WORK/install.sh" ${args[@]+"${args[@]}"} </dev/null 2>&1 | tee "$WORK/install.log"
   else
     ES_MINI_VERSION="$ES_BOOT_VERSION" ES_MINI_COMMIT="$ES_BOOT_COMMIT" ES_MINI_TAR_SHA256="$ES_BOOT_TAR_SHA256" \
-      /bin/bash "$WORK/install.sh" ${args[@]+"${args[@]}"} </dev/null 2>&1 | tee "$WORK/install.log"
+      ES_MINI_REPORT_OUT="$INSTALL_REPORT" /bin/bash "$WORK/install.sh" ${args[@]+"${args[@]}"} </dev/null 2>&1 | tee "$WORK/install.log"
   fi
   rc="${PIPESTATUS[0]}"
   set -e
   rm -f "$CFG"
 
   local log="$WORK/install.log"
+  # The words that say how it went are in the report file when install.sh wrote one.
+  if [ -f "$INSTALL_REPORT" ]; then cat "$INSTALL_REPORT" >> "$log"; else : > "$INSTALL_REPORT"; fi
   if [ "$rc" = 0 ]; then
     if grep -F 'ALREADY INSTALLED' "$log" >/dev/null; then RESULT="ALREADY INSTALLED (no change)"
     elif grep -F 'DRY RUN: nothing was written' "$log" >/dev/null; then RESULT="DRY RUN (nothing changed)"
@@ -1000,7 +1069,16 @@ main() {
     info "remote access: $CHK_RA"
   fi
 
-  # ---------- 9. report ----------
+  # ---------- 9. sound speed and Login Items ----------
+  local CHK_SOUND="sound speed: not checked" CHK_LOGIN="not checked"
+  if [ "$DRY" = 0 ] && [ "$ROLLBACK" = 0 ] && [ -f "$PL" ] && [[ "$RESULT" == SUCCESS || "$RESULT" == ALREADY* || "$RESULT" == DONE* ]]; then
+    info "sound speed: checking the audio interface"
+    CHK_SOUND="$(boot_sound_speed "$PL" "$WORK")"
+    info "login items: if macOS asks to let Terminal control System Events, click Allow (it waits ${LOGIN_MAX} seconds)"
+    boot_login_items "$BOOT_OSASCRIPT" "$HOME/Library/Application Support/es-mini-agent/login-items.json" "$LOGIN_MAX" "$WORK"
+  fi
+
+  # ---------- 10. report ----------
   local EXIT=0 SUMMARY
   case "$RESULT" in
     SUCCESS|ALREADY*|DRY*|DONE*|ROLLED\ BACK) EXIT=0 ;;
@@ -1056,29 +1134,7 @@ main() {
   elif [ "$ROLLBACK" = 1 ]; then ROOM_LINES="room read-back: not checked (rollback)"
   fi
   REPORTED=1
-  cat <<EOF
-
-===== ES MINI STARTER REPORT =====
-starter release: $ES_BOOT_VERSION  commit: $ES_BOOT_COMMIT
-mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')
-setup code: $CODE_USED
-prep installed:$( if [ "$MODE" != new ]; then echo ' not run (this Mini is already set up)'; elif [ -z "$PREP_DID" ]; then echo ' nothing'; else echo "$PREP_DID"; fi )
-room values typed (names only):${ASKED:- none}$( [ "${OBS_PW_READ:-0}" = 1 ] && echo '
-read from OBS (names only): OBS_WS_PASSWORD' )
-agent: $RESULT
-preview relay: $RELAY
-uploads: $CHK_UP
-lights: $CHK_LIGHTS
-mics: $CHK_MICS
-remote access: $CHK_RA
-screen sharing: $CHK_SHARING
-automatic login: $CHK_AUTOLOGIN
-FileVault: $CHK_FILEVAULT
-$ROOM_LINES
-time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
-==================================
-EOF
-  printf '%s\n' "$SUMMARY"
+  # What to do next comes first, so the report is one block at the very end.
   if [ "$NEED_STORAGE" = 1 ]; then
     cat <<'EOF'
 NEXT for uploads: Anna sends a storage file (es-r2.env). Save it to Downloads, then run this line.
@@ -1095,7 +1151,41 @@ open the link it shows. No new setup code is needed.
 EOF
       ;;
   esac
-  [ "$EXIT" = 1 ] || printf 'Send Anna everything from the ===== ES MINI INSTALL REPORT ===== line to the end.\n'
+  printf '%s\n' "$SUMMARY"
+  # From install.sh's own report: the versions, the backups, its warnings and the way back.
+  local INSTALL_LINES
+  INSTALL_LINES="$(grep -E '^(agent: |backup: |old runtime backup: |OBS settings backup: |obs boot cleanup: |reopen lists: |restored from: |warnings: |rollback: )' "$INSTALL_REPORT" | sed 's/^agent: /agent version: /' || true)"
+  case "$INSTALL_LINES" in
+    *"rollback: "*) ;;
+    *) INSTALL_LINES="${INSTALL_LINES:+$INSTALL_LINES
+}rollback: none from this run" ;;
+  esac
+  cat <<EOF
+
+===== ES MINI STARTER REPORT =====
+starter release: $ES_BOOT_VERSION  commit: $ES_BOOT_COMMIT
+mode: $MODE$( [ "$DRY" = 1 ] && echo ' (dry run)')
+setup code: $CODE_USED
+prep installed:$( if [ "$MODE" != new ]; then echo ' not run (this Mini is already set up)'; elif [ -z "$PREP_DID" ]; then echo ' nothing'; else echo "$PREP_DID"; fi )
+room values typed (names only):${ASKED:- none}$( [ "${OBS_PW_READ:-0}" = 1 ] && echo '
+read from OBS (names only): OBS_WS_PASSWORD' )
+agent: $RESULT
+$INSTALL_LINES
+preview relay: $RELAY
+uploads: $CHK_UP
+lights: $CHK_LIGHTS
+mics: $CHK_MICS
+remote access: $CHK_RA
+screen sharing: $CHK_SHARING
+automatic login: $CHK_AUTOLOGIN
+FileVault: $CHK_FILEVAULT
+$CHK_SOUND
+login items: $CHK_LOGIN
+$ROOM_LINES
+time (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
+===== END OF REPORT =====
+EOF
+  [ "$EXIT" != 0 ] || printf 'Send Anna everything between ===== ES MINI STARTER REPORT ===== and ===== END OF REPORT =====\n'
   exit "$EXIT"
 }
 

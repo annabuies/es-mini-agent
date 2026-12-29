@@ -615,10 +615,10 @@ test('outside a cold login there is no audio wait and aud stays unknown', LAUNCH
   assert.equal(r.state.aud, null);
 });
 
-test('agent release version is 2026.12.28-1 (server.js and package.json; standard install)', () => {
+test('agent release version is 2026.12.29-1 (server.js and package.json; standard install)', () => {
   const server = fs.readFileSync(path.join(projectDir, 'server.js'), 'utf8');
-  assert.match(server, /const AGENT_VERSION = '2026\.12\.28-1';/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.28-1');
+  assert.match(server, /const AGENT_VERSION = '2026\.12\.29-1';/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).version, '2026.12.29-1');
 });
 
 test('modules.txt ships every local module server.js needs, followed through every require', () => {
@@ -643,6 +643,22 @@ test('modules.txt lists every module server.js requires above server.js (self-up
   const required = [...server.matchAll(/require\(\s*['"]\.\/([A-Za-z0-9._-]+?)(?:\.js)?['"]\s*\)/g)].map((m) => m[1] + '.js');
   assert.ok(required.includes('remote-access.js'));
   assert.deepEqual(required.filter((name) => !(list.indexOf(name) >= 0 && list.indexOf(name) < list.indexOf('server.js'))), []);
+});
+
+test('modules.txt: every module sits after the local modules it requires, server.js last (an update cut off half-way still starts)', () => {
+  const list = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8')
+    .split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+  assert.equal(list[list.length - 1], 'server.js');
+  const late = [];
+  list.forEach((name, at) => {
+    const src = fs.readFileSync(path.join(projectDir, name), 'utf8');
+    // Requires at any depth of the file count, lazy ones too.
+    for (const m of src.matchAll(/require\(\s*['"]\.\/([A-Za-z0-9._-]+?)(?:\.js)?['"]\s*\)/g)) {
+      const needs = list.indexOf(m[1] + '.js');
+      if (needs < 0 || needs > at) late.push(`${name} requires ${m[1]}.js`);
+    }
+  });
+  assert.deepEqual(late, []);
 });
 
 test('modules.txt ships the Build 42 modules server.js requires', () => {

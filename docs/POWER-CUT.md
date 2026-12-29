@@ -8,9 +8,30 @@ Nothing here is proven on a real Mini yet.
 2. **Only the launcher opens OBS:** the installer empties and locks both macOS "apps to reopen" lists.
 3. **At a cold login** the launcher waits for the audio devices OBS opened last time, then opens OBS anyway. The limit is 90 s of waiting, device listings included (about 95 s at most when macOS does not answer). The time is added up step by step, so if the Mac's clock jumps during the wait, OBS is not held closed and the wait does not end early (a jump forward of 5 s or less still counts as waiting).
 4. **If OBS is still at the Safe Mode question** at a cold login: normal quit, then force quit, only while the logs show it has not finished starting (below). Then one launch.
-5. **The heartbeat reports it.**
-6. **A camera that comes back gets preset 1** (look `1`), that camera only.
-7. **If OBS still does not answer**, the op `obs_recover` runs the launcher again without a visit.
+5. **The agent checks the sound speed** and sets the interface back to 48000 Hz if it came back different (below).
+6. **The heartbeat reports it.**
+7. **A camera that comes back gets preset 1** (look `1`), that camera only.
+8. **If OBS still does not answer**, the op `obs_recover` runs the launcher again without a visit.
+
+## Sound speed (`audio-rate.js`)
+
+On bench-1 the interface came back at 96000 Hz after a power cut with Loopback at 48000 Hz, minutes after it had been set to 48000 by hand (29 Dec 2026). So the agent does not set it once. It reads both rates every 10 s for the first 3 minutes, then about every minute (so also after the interface reappears), when a preview starts, and when the install line runs (with the agent running, the line leaves the change to the agent and waits for it, up to 65 s). Only the Audient interface is ever written.
+
+The `diag` op answers `audio_rate.state`. The heartbeat adds `iface.fix` only while something is wrong (`waiting`, `stuck`, `unsupported`), and `iface.set_at` once the agent has changed it back.
+
+| State | Meaning |
+| --- | --- |
+| `ok` | The interface is at 48000 Hz |
+| `set` | The agent changed it back; `iface.set_at` says when |
+| `waiting` | It differs, but a take is on, or OBS runs and could not be asked whether it records (not reachable, wrong password, or master recording off and no take stopped since the agent started) |
+| `stuck` | Something keeps putting it back. The agent stops after 6 changes in an hour |
+| `unsupported`, `no_interface`, `unreadable` | It cannot be set to 48000, is not connected, or macOS did not answer |
+
+A Start does not wait for this: a change that is still on its way is stopped. A take that starts while the speed is changing carries `sound_switching` in its `audio_health` (plus `sound_not_48000` if it did not come back), and the start reply says `mics_switching_speed`. `AUDIO_RATE_FIX=0` in the agent's environment switches it off. Not proven on hardware: that macOS lets the agent change the rate under launchd, and whether OBS has to reopen its inputs afterwards.
+
+## Restart the sound from far away
+
+The op `audio_evo` with `{"action":"restart"}` changes the interface to another speed and back, which restarts its USB stream. It is refused during a take. It answers with the speeds before and after and the mic check. Not proven on a stuck interface. The app has no button for it yet, so it is queued by hand.
 
 ## Preset 1 when a camera comes back (`camera-comeback.js`)
 
@@ -52,19 +73,20 @@ The launcher's own proofs still apply: before the normal quit, and again before 
 
 ## Heartbeat
 
-`last_state.obs = { ws, st, aud, at, v, mac }` and `last_state.iface = { ok, r, l }`. Both are absent until the first sample (15 s after the agent starts); `at`, `v`, `mac` are left out when unknown.
+`last_state.obs = { ws, st, aud, at, v, mac }` and `last_state.iface = { ok, r, l, fix, set_at }`. Both are absent until the first sample (15 s after the agent starts); `at`, `v`, `mac` are left out when unknown.
 
 - `obs.at` is the time of the launcher's **last start check**, not the moment OBS opened.
 - `obs.st` is what that check found. It is not refreshed afterwards: read `ws` for whether OBS answers now.
 - `obs.aud` is null when the launcher did not wait (not a cold login, or no device names known yet).
 
-The Worker drops a `last_state` over 2048 bytes. When it gets close, blocks go in this order: `remote_access`, mic routes, signal channels, per-mic detail. `obs` and `iface` are never dropped. In the tested worst case (1945 bytes) `remote_access` and the mic routes are dropped.
+The Worker drops a `last_state` over 2048 bytes. When it gets close, blocks go in this order: `remote_access`, the sound speed fields (`iface.fix`, `iface.set_at`), mic routes, signal channels, per-mic detail. `obs` and `iface` are never dropped. In the tested worst case (1945 bytes) `remote_access` and the mic routes are dropped.
 
 ## How each file reaches a Mini
 
 | File | New install | Mini already installed | Mac password |
 | --- | --- | --- | --- |
 | `server.js`, `heartbeat-state.js`, `room-state.js`, `camera-comeback.js`, `obs-recover.js` | release package | one-line update, or op `update` once on `main` | no |
+| `audio-rate.js`, `mic-watch.js`, the other agent modules | release package | op `update` once on `main`, or the one-line update | no |
 | `obs-launcher.sh` | release package (`--obs-launcher`) | one-line update only. `update` never copies it | no |
 | `obs-preboot.sh`, `com.es.obs-preboot.plist` | release package, installer | one-line update, typed in Terminal on the Mini (Screen Sharing works) | yes |
 | Locking the reopen lists | installer | same one-line update | yes |
@@ -75,6 +97,11 @@ All of it needs a new release (version bump, package, `bootstrap.sh`, install pi
 ## Pull-the-plug test (every new Mini, and after this release)
 
 With nothing booked: leave OBS open and idle, unplug the Mini and the cameras, plug them back in, touch nothing. Pass, within 3 minutes: `obs.ws` is 1, `obs.st` is `started`, `recovered` or `force_quit_recovered`, `obs.aud` is not `missing`, `iface.ok` is 1. Within about 2 minutes of OBS answering, every camera is at preset 1.
+
+The sound passes only when both are true:
+
+1. `iface.r` equals `iface.l` in a heartbeat sent after the power came back, and there is no `iface.fix`.
+2. Someone speaks into each mic and it is heard: a short test recording played back, or each mic's live level moving as they talk. `iface.ok` is 1 while the interface is listed, even when it sends nothing.
 
 ## Known limits
 

@@ -35,11 +35,13 @@ const { createRemoteAccess } = require('./remote-access');
 const { createRoomState } = require('./room-state');
 const { createCameraComeback } = require('./camera-comeback');
 const { createObsRecover } = require('./obs-recover');
+const { createRateGuard, markSoundSwitch, obsHoldsTake } = require('./audio-rate');
+const { finishAudioHealth } = require('./mic-watch');
 
 // Bumped by hand per release. This is the fastest way to tell what a remote
 // machine is actually running -- it comes back in `diag` even when OBS is
 // unreachable and even on a machine that has never self-updated.
-const AGENT_VERSION = '2026.12.28-1';
+const AGENT_VERSION = '2026.12.29-1';
 // Where self-update pulls new code from. Overridable for testing; the default is
 // the public repo, fetched with no credentials on purpose (see modules.txt).
 const REPO_RAW_BASE = process.env.REPO_RAW_BASE || 'https://raw.githubusercontent.com/annabuies/es-mini-agent/main';
@@ -164,6 +166,8 @@ if (process.env.AUDIO_MICS !== undefined && !AUDIO_MICS) {
 }
 // Post-take audio health (A3): stop waits at most this long for the file check of
 // the master's mic tracks; a longer take gets it in last_take and on its webhooks.
+// After a sound restart, how long the meters get before they are read.
+const SOUND_RESTART_SETTLE_MS = Number(process.env.SOUND_RESTART_SETTLE_MS || 3000);
 const AUDIO_HEALTH_WAIT_MS = Math.max(0, Number.isFinite(Number(process.env.AUDIO_HEALTH_WAIT_MS)) && process.env.AUDIO_HEALTH_WAIT_MS !== '' ? Number(process.env.AUDIO_HEALTH_WAIT_MS) : 3000);
 // A constant correction (ms) added to every camera's logged offset_s, for a bias
 // measured on site with a clap (camera encode/network latency). Default 0.
@@ -210,6 +214,8 @@ const state = {
   default_look: null,
   // This take's capture timing (wall-clock ms): master StartRecord and each camera's start.
   timing: null,
+  // { rate_after } when this take started while the sound speed was changing.
+  soundSwitch: null,
 };
 const r2Tests = new Map();
 let obsClient = null;
@@ -1498,8 +1504,42 @@ const remoteAccess = createRemoteAccess({
   platform: process.env.REMOTE_ACCESS_PLATFORM,
 });
 
+// The interface's sound speed (audio-rate.js): 48000 Hz after every boot, every time it
+// comes back and whenever it changes. Never while a take is starting, running or stopping.
+// This process has stopped OBS's outputs at least once since it started (see obsRecording).
+let soundTakeEnded = false;
+const rateGuard = OBS_MODE_ACTIVE && process.env.AUDIO_RATE_FIX !== '0' ? createRateGuard({
+  // Not state.paused: a real pause keeps `recording`, a pause with no take must not count.
+  busy: () => !!(state.recording || startInFlight),
+  // After an agent restart mid-take OBS is still recording and this process does not know.
+  // With master recording off GetRecordStatus says nothing about a take, until this
+  // process has stopped one itself.
+  obsRecording: () => obsHoldsTake({ connect: getObsClient, status: getMasterRecordStatus, proof: () => MASTER_RECORD || soundTakeEnded }),
+  onChange: () => {
+    roomState.sampleIface();
+    // Nobody has proven a change is harmless on this hardware: read the mics again, so the
+    // heartbeat's verdict is about the sound after it, not before it.
+    setTimeout(() => {
+      if (audioMonitor && !state.recording && !startInFlight && !audioMonitor.takeActive()) audioMonitor.check('sound_speed').catch(() => {});
+    }, SOUND_RESTART_SETTLE_MS).unref();
+  },
+}) : null;
+
+/** audio_evo { action: 'restart' }: the interface to another speed and back, then what the mics read. */
+async function restartSound() {
+  if (state.recording || startInFlight || (audioMonitor && audioMonitor.takeActive())) return { ok: false, action: 'restart', reason: 'busy_recording' };
+  if (!rateGuard) return { ok: false, action: 'restart', reason: 'turned_off' };
+  const out = Object.assign({ action: 'restart' }, await rateGuard.restart());
+  if (out.rate_before && audioMonitor) {
+    await sleep(SOUND_RESTART_SETTLE_MS);
+    out.audio = compactAudio(await audioMonitor.check('restart'));
+  }
+  return out;
+}
+
 // Heartbeat blocks `obs` and `iface`: sampled on timers, never on the poll path.
 const roomState = createRoomState({
+  soundCheck: rateGuard ? () => rateGuard.check() : null,
   obsVersion: OBS_MODE_ACTIVE ? async () => {
     const res = await (await getObsClient()).request('GetVersion');
     return res && res.responseData && res.responseData.obsVersion;
@@ -1708,6 +1748,8 @@ async function handleOpCore(op, body) {
     if (startInFlight) {
       return await startInFlight; // a second delivery of the same start gets the same result
     }
+    // Stops a pending sound speed write; the start never waits for it.
+    const soundSwitching = !!(rateGuard && rateGuard.takeStarting());
     startInFlight = (async () => {
     if (!OBS_RECORD_DIR) {
       return { ok: false, reason: 'obs_misconfigured' };
@@ -1817,6 +1859,14 @@ async function handleOpCore(op, body) {
     state.sessionRef = sessionValue(body && body.session_ref);
     state.clientCode = sessionValue(body && body.client_code);
     state.timing = timing;
+    state.soundSwitch = null;
+    if (soundSwitching) {
+      // Read in the background once the change is over; the take's stop says what it found.
+      const mark = { rate_after: null };
+      state.soundSwitch = mark;
+      rateGuard.afterSwitch().then((rate) => { mark.rate_after = rate; }).catch(() => {});
+      console.warn('[es-mini-agent] [take] WARN recording started while the sound speed was changing');
+    }
     restorePreviewAfterPark(parkedPreview, CAM1_PARK_RESTORE_MS);
     const fellBack = fallbackSources(capture);
     if (fellBack.length) console.warn('[es-mini-agent] [take] WARN take started with Source Record FALLBACK for ' + fellBack.join(',') + ' (configured for RTSP)');
@@ -1826,8 +1876,11 @@ async function handleOpCore(op, body) {
       // RTSP start takes longer), else the last one; status carries audio_alert next.
       const preStart = takeAudio ? await Promise.race([takeAudio.preStart, Promise.resolve(null)]) : null;
       out.audio = compactAudio(preStart || audioMonitor.latest() || unknownAudio('check_pending'));
+      // The app reads this as "Mics switching speed"; Record is not refused.
+      if (soundSwitching) out.audio = Object.assign({}, out.audio, { level: out.audio.level === 'fail' ? 'fail' : 'warn', codes: [...out.audio.codes, 'mics_switching_speed'] });
       if (out.audio.level === 'fail' || out.audio.level === 'warn') console.warn('[es-mini-agent] [take] WARN recording started with mic check ' + out.audio.level + ': ' + out.audio.codes.join(',') + ' (warn only, take not refused)');
     }
+    if (soundSwitching) out.sound_switching = true;
     return out;
     })();
     try {
@@ -1876,6 +1929,7 @@ async function handleOpCore(op, body) {
       const takeAudio = audioMonitor ? await audioMonitor.endTake().catch(() => null) : null;
 
       const allStopsSucceeded = stopResults.every((entry) => entry.vendor.success) && rtspStops.every((entry) => entry.rtsp.ok);
+      if (masterStop.success && stopResults.every((entry) => entry.vendor.success)) soundTakeEnded = true;
       const recordingStartedAt = state.recordingStartedAt;
       const takeStartedAt = state.takeStartedAt || recordingStartedAt;
       const sessionRef = state.sessionRef;
@@ -1913,6 +1967,11 @@ async function handleOpCore(op, body) {
         audioHealth = waited || { level: 'unknown', codes: [], tracks: [], identical_pairs: [], pending: true };
         if (!waited) audioAnalysis = analysis;
       }
+      // What the live meters saw during the take: a dead mic is never "ok" (mic-watch.js).
+      const micWatch = takeAudio ? takeAudio.watch : null;
+      const micNames = AUDIO_MICS || DEFAULT_MICS;
+      const soundSwitch = state.soundSwitch;
+      audioHealth = markSoundSwitch(finishAudioHealth(audioHealth, micWatch, micNames), soundSwitch);
       const timingBlock = buildTiming(state.timing, rtspBySource, takeAudio);
       const recordedAt = (timingBlock && timingBlock.obs_start_at) || (takeStartedAt ? new Date(takeStartedAt).toISOString() : null);
       const audioMeta = audioHealth && !audioHealth.pending ? { audio_health: audioHealth, audio_level: audioHealth.level, audio_codes: audioHealth.codes } : {};
@@ -2015,7 +2074,8 @@ async function handleOpCore(op, body) {
       state.lastTake = lastTake;
       if (audioHealth && audioHealth.pending && analysis) {
         const masterFile = masterPath;
-        analysis.promise.then((result) => {
+        analysis.promise.then((fileResult) => {
+          const result = markSoundSwitch(finishAudioHealth(fileResult, micWatch, micNames), soundSwitch);
           if (audioAnalysis === analysis) audioAnalysis = null;
           if (state.lastTake === lastTake) lastTake.audio_health = result;
           const line = '[es-mini-agent] [take] ' + takeName + ' ' + describeAudioHealth(result) + ' (after stop)';
@@ -2035,6 +2095,7 @@ async function handleOpCore(op, body) {
       state.masterActive = false;
       state.sessionRef = null;
       state.clientCode = null;
+      state.soundSwitch = null;
       if (pendingSources) {
         applySources(pendingSources);
       }
@@ -2077,6 +2138,7 @@ async function handleOpCore(op, body) {
       await waitForObsFiles(obsSources, masterWasActive, masterStop.outputPath);
 
       const allStopsSucceeded = stopResults.every((entry) => entry.vendor.success);
+      if (masterStop.success && allStopsSucceeded) soundTakeEnded = true;
       if (!allStopsSucceeded) {
         const failed = stopResults.find((entry) => !entry.vendor.success);
         const detail = failed ? (failed.source + ': ' + (failed.vendor.error || 'unknown_error')) : 'obs_stop_failed';
@@ -2095,6 +2157,7 @@ async function handleOpCore(op, body) {
       state.masterActive = false;
       state.sessionRef = null;
       state.clientCode = null;
+      state.soundSwitch = null;
       if (pendingSources) {
         applySources(pendingSources);
       }
@@ -2175,6 +2238,8 @@ async function handleOpCore(op, body) {
     out.version = getVersionBlock({ projectDir: __dirname, agentVersion: AGENT_VERSION });
     if (audioMonitor) out.audio = currentAudio();
     out.room = roomState.diag();
+    out.audio_rate = rateGuard ? rateGuard.status() : null;
+    out.mac = await roomState.macFacts();
 
     let client;
     try {
@@ -2256,6 +2321,7 @@ async function handleOpCore(op, body) {
     return { ok: false, disabled: true, reason: 'disabled_would_revert_evo_routing', use: 'audio_evo' };
   }
   if (op === 'audio_evo') {
+    if (body && body.action === 'restart') return await restartSound();
     if (state.recording) return { ok: false, reason: 'busy_recording' };
     let client;
     try {
@@ -2338,6 +2404,8 @@ async function handleOpCore(op, body) {
     // The kiosk sends this every 25 s while it shows the studio: keep its mic check fresh.
     // Logged when it fires, so a drop can be lined up with it (it opens its own OBS
     // websocket, with the input-meter events, for about AUDIO_METER_WINDOW_MS).
+    // The room is being looked at, so a Start may follow: check the sound speed now, not then.
+    if (rateGuard && !state.recording && !startInFlight) rateGuard.check();
     if (audioMonitor && !state.recording && !startInFlight && !audioMonitor.takeActive()) {
       const lastAudio = audioMonitor.latest();
       const audioAge = lastAudio && lastAudio.checked_at ? Date.now() - Date.parse(lastAudio.checked_at) : Infinity;
@@ -2773,6 +2841,7 @@ function heartbeatQuery(now = Date.now()) {
       remoteAccess: remoteAccess.heartbeatState(),
       obs: roomState.obs(),
       iface: roomState.iface(),
+      soundFix: rateGuard ? rateGuard.heartbeat() : null,
       lookSkipped: comeback.skipped(),
     });
     return '&hb=1&v=' + encodeURIComponent(AGENT_VERSION)
@@ -3013,6 +3082,14 @@ async function pollOnce() {
       dispatchObsRecoverOffLoop(cmd);
       return 'command';
     }
+    // A sound restart takes some seconds: a Start queued behind it must not wait for it.
+    if (cmd.op === 'audio_evo' && payload.action === 'restart') {
+      const restartAt = Date.now();
+      handleOp(cmd.op, payload)
+        .then((result) => postCommandResult(cmd, result, restartAt))
+        .catch((e) => console.error('[es-mini-agent] relay: sound restart error:', e && (e.message || e)));
+      return 'command';
+    }
     // Nothing else may overlap a look: a Start must not begin with cameras still moving.
     if (lookPending > 0 && !LOOK_CONCURRENT_OPS.has(cmd.op)) await lookTail;
     const opStartedAt = Date.now();
@@ -3097,6 +3174,7 @@ server.listen(PORT, () => {
   }
   remoteAccess.start();
   roomState.start();
+  if (rateGuard) rateGuard.start();
   refreshSources().catch(() => {});
   refreshCameraReachability().catch((e) => {
     console.warn('[es-mini-agent] camera reachability refresh failed:', e && (e.message || e));
