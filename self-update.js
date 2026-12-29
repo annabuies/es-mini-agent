@@ -26,6 +26,11 @@ const COMMITS_API = 'https://api.github.com/repos/annabuies/es-mini-agent/commit
 // A manifest is remote input. Constrain it to bare .js filenames so it can never
 // name '../' paths or reach outside the project dir.
 const MODULE_NAME_RE = /^[A-Za-z0-9._-]+\.js$/;
+// A base that follows the branch. It is swapped for one commit, so every file in an update
+// comes from the same commit even when a merge lands while it downloads.
+const BRANCH_BASE_RE = /\/main\/?$/;
+const SHA_RE = /^[0-9a-f]{40}$/;
+const COMMIT_RETRY_MS = 3000;
 const BOOT_TEST_TIMEOUT_MS = 15000;
 const BOOT_TEST_POLL_MS = 250;
 const STDERR_KEEP_CHARS = 500;
@@ -98,8 +103,7 @@ function getVersionBlock({ projectDir, agentVersion }) {
   return { agent: agentVersion || null, commit, updated_at: updatedAt };
 }
 
-// Best-effort version label. A missing commit sha must never block a working
-// update, so every failure here degrades to null instead of failing a stage.
+// The newest commit on main, or null when GitHub did not say.
 async function fetchHeadCommit() {
   try {
     const res = await fetch(COMMITS_API, {
@@ -199,7 +203,7 @@ async function bootTest(stagingDir, modules) {
   }
 }
 
-async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
+async function runSelfUpdate({ projectDir, repoRawBase, busyReason, commitRetryMs = COMMIT_RETRY_MS }) {
   const stagingDir = path.join(projectDir, '.update-staging');
   const backupDir = path.join(projectDir, '.update-backup');
 
@@ -215,10 +219,24 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
       return fail('busy', `busyReason threw: ${e && (e.message || e)}`);
     }
 
+    // ---------- stage: commit ----------
+    // Read before anything is downloaded. Without it an update could mix old and new
+    // files, so it does not run: the working agent stays as it is and can be asked again.
+    let commit = await fetchHeadCommit();
+    let base = repoRawBase;
+    if (BRANCH_BASE_RE.test(repoRawBase)) {
+      if (!SHA_RE.test(commit || '')) {
+        await sleep(commitRetryMs);
+        commit = await fetchHeadCommit();
+      }
+      if (!SHA_RE.test(commit || '')) return fail('commit', 'could not read the latest commit from GitHub; nothing was changed, ask again');
+      base = repoRawBase.replace(BRANCH_BASE_RE, '/' + commit);
+    }
+
     // ---------- stage: manifest ----------
     let modules;
     try {
-      const res = await fetch(`${repoRawBase}/modules.txt`, {
+      const res = await fetch(`${base}/modules.txt`, {
         method: 'GET',
         headers: { 'User-Agent': 'es-mini-agent' },
         signal: AbortSignal.timeout(15000),
@@ -245,7 +263,7 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
     }
     for (const name of modules) {
       try {
-        const res = await fetch(`${repoRawBase}/${name}`, {
+        const res = await fetch(`${base}/${name}`, {
           method: 'GET',
           headers: { 'User-Agent': 'es-mini-agent' },
           signal: AbortSignal.timeout(30000),
@@ -326,7 +344,6 @@ async function runSelfUpdate({ projectDir, repoRawBase, busyReason }) {
 
     await rmrf(stagingDir);
 
-    const commit = await fetchHeadCommit();
     const updatedAt = new Date().toISOString();
     try {
       await fsp.writeFile(
