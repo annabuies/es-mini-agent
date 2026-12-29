@@ -413,8 +413,9 @@ boot_mac_states() {
   else CHK_FILEVAULT="not checked (no answer)"; fi
 }
 
-# The interface at 48000 Hz, set and read back by the installed agent's audio-rate.js (it
-# never changes it while OBS records). Prints its one line. $1 = plist, $2 = scratch folder.
+# The interface at 48000 Hz, by the installed agent's audio-rate.js: it waits for a running
+# agent to set it, and writes itself only when no agent answers (never while OBS may be
+# recording). Prints its one line. $1 = plist, $2 = scratch folder.
 boot_sound_speed() {
   local pl="$1" out="$2/sound.out" wd node
   wd="$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$pl" 2>/dev/null || true)"
@@ -423,7 +424,8 @@ boot_sound_speed() {
     printf 'sound speed: not checked (no installed agent that has it)\n'; return 0
   fi
   : > "$out"
-  { boot_timed 90 "$node" "$wd/audio-rate.js" --fix --plist "$pl" </dev/null >"$out" 2>/dev/null; } 2>/dev/null || true
+  # Over a minute when the running agent has yet to set the speed.
+  { boot_timed 120 "$node" "$wd/audio-rate.js" --fix --plist "$pl" </dev/null >"$out" 2>/dev/null; } 2>/dev/null || true
   grep -E '^sound speed: (ok|wrong|missing|not checked)( \(.*\))?$' "$out" \
     || printf 'sound speed: not checked (no answer)\n'
 }
@@ -569,6 +571,8 @@ main() {
     BOOT_OSASCRIPT="${ES_BOOT_OSASCRIPT:-}"
     LOGIN_MAX="${ES_BOOT_LOGIN_MAX:-10}"
     export ES_OSASCRIPT="${ES_BOOT_SOUND_OSASCRIPT:-/usr/bin/false}"
+    # Nor does it look for this machine's OBS: "no OBS process" unless a test says otherwise.
+    export ES_PGREP="${ES_BOOT_SOUND_PGREP:-/usr/bin/false}"
     TTY_IN="${ES_BOOT_TTY:-/dev/tty}"
     TTY_OUT="${ES_BOOT_SCREEN:-$TTY_IN.screen}"
     RA_MAX="${ES_BOOT_RA_MAX:-60}"

@@ -19,7 +19,8 @@ function mini(t, mode = 'reportfile') {
   fs.mkdirSync(dir);
   for (const f of ['audio-rate.js', 'obs-control.js']) fs.copyFileSync(path.join(projectDir, f), path.join(dir, f));
   // Port 1: nothing listens, so no test ever reaches a real OBS on this Mac.
-  sb.existingMini('bench-1', { OBS_WS_URL: 'ws://127.0.0.1:1', OBS_WS_PASSWORD: 'TEST-KEY-obs-pass $1' }, { dir, node: process.execPath });
+  // PORT 1 too: no agent answers there.
+  sb.existingMini('bench-1', { OBS_WS_URL: 'ws://127.0.0.1:1', OBS_WS_PASSWORD: 'TEST-KEY-obs-pass $1', PORT: '1' }, { dir, node: process.execPath });
   sb.set('install-mode', mode);
   return sb;
 }

@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { createRateGuard, pickDevices, reportLine, TARGET_HZ, WRITES_PER_HOUR } = require('../audio-rate');
+const http = require('node:http');
+const { createRateGuard, pickDevices, reportLine, markSoundSwitch, obsHoldsTake, TARGET_HZ, WRITES_PER_HOUR } = require('../audio-rate');
 const { EVO_UID, devices, fakeMac, stubOsascript } = require('./helpers/fake-coreaudio');
 
 function guard(mac, over = {}) {
@@ -165,16 +166,17 @@ test('a Start during a restart ends the wait and the speed still goes back', asy
 // The install line runs the installed module by itself.
 const ON_MAC = { skip: process.platform !== 'darwin' && 'needs plutil' };
 
-function cli(t, env, stubOptions) {
+// PORT 1: no agent answers. ES_PGREP /usr/bin/false says there is no OBS process.
+function cli(t, env, { pgrep = '/usr/bin/false', extra = {}, ...stubOptions } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-rate-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const stub = stubOsascript(dir, stubOptions);
   const plist = path.join(dir, 'agent.plist');
-  const keys = Object.entries(Object.assign({ OBS_WS_URL: 'ws://127.0.0.1:1', OBS_WS_PASSWORD: 'TEST-obs-pass' }, env))
+  const keys = Object.entries(Object.assign({ OBS_WS_URL: 'ws://127.0.0.1:1', OBS_WS_PASSWORD: 'TEST-obs-pass', PORT: '1' }, env))
     .map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('');
   fs.writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>EnvironmentVariables</key><dict>${keys}</dict></dict></plist>`);
   const run = () => new Promise((resolve) => execFile(process.execPath, [path.join(__dirname, '..', 'audio-rate.js'), '--fix', '--plist', plist],
-    { env: { ...process.env, ES_OSASCRIPT: stub.bin } }, (err, stdout) => resolve(stdout.trim())));
+    { env: { ...process.env, ES_OSASCRIPT: stub.bin, ES_PGREP: pgrep, ...extra } }, (err, stdout) => resolve(stdout.trim())));
   return { run, stub };
 }
 
@@ -211,4 +213,97 @@ test('the macOS script reads the devices of this Mac', { skip: process.platform 
     assert.equal(typeof d.uid, 'string');
     assert.ok(d.rate === null || d.rate > 0);
   }
+});
+
+// ---------- round 2 (30 Dec 2026) ----------
+
+const refused = async () => { throw new Error('connect ECONNREFUSED'); };
+const idle = async () => ({ outputActive: false });
+
+test('P2-1/H6: OBS that cannot be reached is a take unless there is no OBS process', async () => {
+  const ask = (over) => obsHoldsTake(Object.assign({ connect: async () => ({}), status: idle, proof: () => true, running: async () => false }, over));
+  assert.equal(await ask({ connect: refused, running: async () => true }), true, 'running and not answering, or a refused password');
+  assert.equal(await ask({ connect: refused, running: async () => null }), true, 'nobody could say');
+  assert.equal(await ask({ connect: refused }), false, 'no OBS process at all');
+  assert.equal(await ask({ status: async () => ({ outputActive: true }) }), true);
+  assert.equal(await ask({ status: async () => null }), true);
+  assert.equal(await ask({ status: async () => ({}) }), true);
+  assert.equal(await ask({}), false);
+  assert.equal(await ask({ proof: () => false }), true, 'master recording off: an idle master says nothing about a take');
+});
+
+test('P2-1/H6: an OBS that runs but does not answer blocks the write and the restart', async () => {
+  const mac = fakeMac({ rate: 96000 });
+  const { g } = guard(mac, { obsRecording: () => obsHoldsTake({ connect: refused, status: idle, proof: () => true, running: async () => true }) });
+  assert.equal((await g.check()).state, 'waiting');
+  assert.deepEqual(await g.restart(), { ok: false, reason: 'busy_recording' });
+  assert.deepEqual(mac.writes, []);
+});
+
+test('P2-1/H6: the install line writes nothing while OBS runs and cannot be asked', ON_MAC, async (t) => {
+  const { run, stub } = cli(t, {}, { pgrep: '/usr/bin/true' });
+  assert.equal(await run(), 'sound speed: wrong (interface 96000 Hz, not changed: the Mini is recording, or OBS did not say)');
+  assert.deepEqual(stub.writes(), []);
+});
+
+async function fakeAgent(t, state) {
+  const server = http.createServer((req, res) => res.end(JSON.stringify({ ok: true, state: state() })));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return server.address().port;
+}
+
+test('the install line leaves the write to a running agent, and never writes during its take', ON_MAC, async (t) => {
+  const port = await fakeAgent(t, () => ({ recording: false, paused: false }));
+  const waits = cli(t, { PORT: String(port) }, { extra: { ES_SOUND_WAIT_MS: '300' } });
+  assert.equal(await waits.run(), 'sound speed: wrong (interface 96000 Hz, the agent has not set it yet: it does when the room is idle and OBS answers)');
+  assert.deepEqual(waits.stub.writes(), []);
+
+  const busy = await fakeAgent(t, () => ({ recording: true, paused: false }));
+  const recording = cli(t, { PORT: String(busy) });
+  assert.equal(await recording.run(), 'sound speed: wrong (interface 96000 Hz, not changed: the Mini is recording, or OBS did not say)');
+  assert.deepEqual(recording.stub.writes(), []);
+});
+
+test('H9: a Start during a restart or right after a write is told the speed was changing', async () => {
+  const mac = fakeMac();
+  const g = createRateGuard({ exec: mac.exec, log: () => {} }); // real waits
+  assert.equal(g.takeStarting(), false);
+  const running = g.restart();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(g.takeStarting(), true);
+  await running;
+  assert.equal(g.takeStarting(), true, 'the stream has only just started again');
+  assert.equal(mac.writes.filter((w) => w[1] === 48000).length, 1, 'written back once, not again into the take');
+
+  const still = fakeMac({ rate: 48000 });
+  const clock = { at: 1e6 };
+  const h = guard(still, { now: () => clock.at });
+  still.rate = 96000;
+  await h.g.check();
+  assert.equal(h.g.takeStarting(), true);
+  clock.at += 60000;
+  assert.equal(h.g.takeStarting(), false);
+});
+
+test('H9: the take carries the warning, and says when the speed did not read back', () => {
+  assert.equal(markSoundSwitch(null, null), null);
+  const clean = { level: 'ok', codes: [], tracks: [], identical_pairs: [] };
+  assert.deepEqual(markSoundSwitch(clean, { rate_after: 48000 }),
+    Object.assign({}, clean, { level: 'warn', codes: ['sound_switching'], sound_switching: { rate_after: 48000 } }));
+  assert.deepEqual(markSoundSwitch(clean, { rate_after: 44100 }).codes, ['sound_switching', 'sound_not_48000']);
+  assert.deepEqual(markSoundSwitch(null, { rate_after: null }).codes, ['sound_switching', 'sound_speed_unknown']);
+  assert.equal(markSoundSwitch({ level: 'fail', codes: ['mic_silent'] }, { rate_after: 48000 }).level, 'fail');
+  assert.equal(markSoundSwitch({ level: 'unknown', pending: true, codes: [] }, { rate_after: 48000 }).level, 'unknown');
+});
+
+test('P3-4: a write whose read-back fails still asks for a fresh mic read', async () => {
+  const mac = fakeMac({ rate: 96000 });
+  let reads = 0;
+  let asked = 0;
+  const exec = (args) => (args[0] === 'read' && (reads += 1) > 1 ? { promise: Promise.resolve(null), kill() {} } : mac.exec(args));
+  const { g } = guard(mac, { exec, onChange: () => { asked += 1; } });
+  assert.equal((await g.check()).state, 'unreadable');
+  assert.equal(mac.writes.length, 1);
+  assert.equal(asked, 1);
 });

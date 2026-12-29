@@ -1459,3 +1459,49 @@ test('a take whose mics die part way is never "ok"', { timeout: 30000 }, async (
   assert.equal(result.audio_health.level, 'fail');
   assert.ok(result.audio_health.codes.includes('mic_dropout'), result.audio_health.codes.join());
 });
+
+test('P2-1/H6: after an agent restart, an OBS that runs but cannot be reached blocks the sound speed write', { timeout: 20000 }, async (t) => {
+  const stub = soundStub(t, { rate: 96000 });
+  const agent = await startAgent(t, { env: { ES_OSASCRIPT: stub.bin, ES_PGREP: '/usr/bin/true', OBS_WS_URL: 'ws://127.0.0.1:1' } });
+  let diag;
+  await waitFor(async () => { diag = await postAgent(agent.agentPort, 'diag'); return !!diag.audio_rate; }, 10000);
+  assert.equal(diag.audio_rate.state, 'waiting');
+  const refused = await postAgent(agent.agentPort, 'audio_evo', { action: 'restart' });
+  assert.equal(refused.reason, 'busy_recording');
+  assert.deepEqual(stub.writes(), []);
+});
+
+test('P3-3: a pause with no take does not leave the sound guard busy', { timeout: 30000 }, async (t) => {
+  const stub = soundStub(t, { rate: 48000 });
+  const agent = await startAgent(t, { env: { ES_OSASCRIPT: stub.bin, SOUND_RESTART_SETTLE_MS: '50', AUDIO_METER_WINDOW_MS: '300' } });
+  await postAgent(agent.agentPort, 'pause');
+  const done = await postAgent(agent.agentPort, 'audio_evo', { action: 'restart' });
+  assert.equal(done.ok, true, done.reason);
+});
+
+test('H9: a Start during a sound restart records, warns, and the take says so', { timeout: 40000 }, async (t) => {
+  const recordDir = fs.mkdtempSync(path.join(os.tmpdir(), 'es-mini-switching-'));
+  t.after(() => fs.rmSync(recordDir, { recursive: true, force: true }));
+  const masterPath = path.join(recordDir, 'master', 'master.mp4');
+  for (const source of ['cam1', 'cam2', 'cam3', 'master']) {
+    fs.mkdirSync(path.join(recordDir, source), { recursive: true });
+    fs.writeFileSync(path.join(recordDir, source, source + '.mp4'), CAMERA_FILE_BYTES);
+  }
+  const stub = soundStub(t, { rate: 48000 });
+  const agent = await startAgent(t, { recordDir, obs: { masterOutputPath: masterPath }, env: { ES_OSASCRIPT: stub.bin, SOUND_RESTART_SETTLE_MS: '50', AUDIO_METER_WINDOW_MS: '300' } });
+  const restarting = postAgent(agent.agentPort, 'audio_evo', { action: 'restart' });
+  await waitFor(() => stub.writes().length >= 1, 10000);
+  const started = await postAgent(agent.agentPort, 'start');
+  assert.equal(started.recording, true, 'Record is not refused');
+  assert.equal(started.sound_switching, true);
+  assert.ok(started.audio.codes.includes('mics_switching_speed'), started.audio.codes.join());
+  assert.notEqual(started.audio.level, 'ok');
+  await restarting;
+  assert.equal(stub.rate(), 48000);
+  await new Promise((resolve) => setTimeout(resolve, 4000));
+  touchTakeFiles(recordDir);
+  const result = await postAgent(agent.agentPort, 'stop');
+  assert.equal(result.saved, true);
+  assert.ok(result.audio_health.codes.includes('sound_switching'), result.audio_health.codes.join());
+  assert.deepEqual(stub.writes().map((w) => w.split(' ')[1]), ['44100', '48000']);
+});
