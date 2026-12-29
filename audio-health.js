@@ -27,8 +27,11 @@
 //   mics_identical    two tracks decode to the same PCM (not all-zero) -> fail
 //   mic_dropout       every track sat on one steady low floor together for >= 20 s -> fail
 //                     (bench-1 29 Dec: four dead mics encode to -79.6 dB RMS, -69 dB peak,
-//                     above the silent line). A real quiet room moves. mic-watch.js takes
-//                     it back when the live meters saw every mic alive throughout.
+//                     above the silent line). A real quiet room moves.
+//                     One track that was clearly loud and then sat on such a floor to the
+//                     end -> warn: the file alone cannot tell a dead mic from a muted one.
+//                     mic-watch.js takes either back when the live meters saw the mics
+//                     alive inside that stretch.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -56,6 +59,9 @@ const FLOOR_MAX_DB = -65;
 const FLOOR_STEADY_DB = 0.5;
 const FLOOR_SAME_DB = 1;
 const FLOOR_MIN_S = 20;
+// "Clearly loud" before a flat tail: this many seconds at or over this level.
+const LOUD_DB = -45;
+const LOUD_MIN_S = 3;
 const NICE_BIN = '/usr/bin/nice';
 const CODE_ORDER = ['mic_silent', 'mic_dropout', 'mic_silent_head', 'mic_silent_span', 'mic_zero_run', 'mic_clipped', 'mics_identical'];
 
@@ -82,29 +88,100 @@ function secondLevels(windows, counts) {
 }
 
 /**
- * The longest time all tracks sat together on one steady floor, as { from_s, s }, or
- * null when it was shorter than FLOOR_MIN_S. One track says nothing: a person who
- * never talks leaves a flat mic.
+ * Every time all tracks sat together on one steady floor for FLOOR_MIN_S or more, or null:
+ * { longest: { from_s, s }, all: [[from_s, s], ...] } (overlapping stretches joined).
+ * One track says nothing here: a person who never talks leaves a flat mic.
  */
 function flatTogether(perTrack) {
   if (perTrack.length < 2 || perTrack.some((t) => !Array.isArray(t))) return null;
   const length = Math.min(...perTrack.map((t) => t.length));
-  let best = null;
+  // Linear: per track, a queue of the seconds that can still be the window's highest (or
+  // lowest) level, so every second goes in once and out once.
+  const queues = () => perTrack.map(() => ({ at: [], head: 0 }));
+  let high = queues();
+  let low = queues();
+  const push = (queue, track, i, beats) => {
+    while (queue.at.length > queue.head && beats(track[i], track[queue.at[queue.at.length - 1]])) queue.at.pop();
+    queue.at.push(i);
+  };
+  const moved = () => perTrack.some((t, k) => t[high[k].at[high[k].head]] - t[low[k].at[low[k].head]] > FLOOR_STEADY_DB);
   let from = 0;
-  while (from < length) {
-    const min = perTrack.map(() => Infinity);
-    const max = perTrack.map(() => -Infinity);
-    let to = from;
-    for (; to < length; to += 1) {
-      const now = perTrack.map((t) => t[to]);
-      if (Math.max(...now) > FLOOR_MAX_DB || Math.max(...now) - Math.min(...now) > FLOOR_SAME_DB) break;
-      now.forEach((v, i) => { min[i] = Math.min(min[i], v); max[i] = Math.max(max[i], v); });
-      if (max.some((v, i) => v - min[i] > FLOOR_STEADY_DB)) break;
+  let longest = null;
+  const all = [];
+  const keep = (to) => {
+    if (to - from < FLOOR_MIN_S) return;
+    if (!longest || to - from > longest.s) longest = { from_s: from, s: to - from };
+    const last = all[all.length - 1];
+    if (last && from <= last[0] + last[1]) last[1] = to - last[0];
+    else all.push([from, to - from]);
+  };
+  for (let i = 0; i <= length; i += 1) {
+    const now = i < length ? perTrack.map((t) => t[i]) : null;
+    if (!now || Math.max(...now) > FLOOR_MAX_DB || Math.max(...now) - Math.min(...now) > FLOOR_SAME_DB) {
+      keep(i);
+      from = i + 1;
+      high = queues();
+      low = queues();
+      continue;
     }
-    if (to - from >= FLOOR_MIN_S && (!best || to - from > best.s)) best = { from_s: from, s: to - from };
-    from += 1;
+    perTrack.forEach((t, k) => {
+      push(high[k], t, i, (a, b) => a >= b);
+      push(low[k], t, i, (a, b) => a <= b);
+    });
+    if (!moved()) continue;
+    keep(i);
+    while (moved()) {
+      from += 1;
+      for (const queue of [...high, ...low]) if (queue.at[queue.head] < from) queue.head += 1;
+    }
   }
-  return best;
+  return longest ? { longest, all } : null;
+}
+
+/** One track that was clearly loud and then sat on one steady floor to the end: { from_s, s }, or null. */
+function flatTail(seconds) {
+  if (!Array.isArray(seconds)) return null;
+  let from = seconds.length;
+  let min = Infinity;
+  let max = -Infinity;
+  for (; from > 0; from -= 1) {
+    const v = seconds[from - 1];
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+    if (v > FLOOR_MAX_DB || max - min > FLOOR_STEADY_DB) break;
+  }
+  if (seconds.length - from < FLOOR_MIN_S) return null;
+  let loud = 0;
+  for (let i = 0; i < from; i += 1) if (seconds[i] >= LOUD_DB) loud += 1;
+  return loud >= LOUD_MIN_S ? { from_s: from, s: seconds.length - from } : null;
+}
+
+/** Seconds of silence (under SILENT_DB) at the end of a track. */
+function quietTail(seconds) {
+  if (!Array.isArray(seconds)) return 0;
+  let n = 0;
+  while (n < seconds.length && seconds[seconds.length - 1 - n] < SILENT_DB) n += 1;
+  return n;
+}
+
+/**
+ * A track's level from its codes. soft: what the live watch knows (mic-watch.js):
+ * { floor: the level of its mic_dropout, gap: silent spans are only worth a warn,
+ *   zero: so is the zero run }.
+ */
+function levelOf(track, soft) {
+  const s = soft || {};
+  let level = 'ok';
+  for (const code of track.codes) {
+    let now = 'warn';
+    if (code === 'mic_silent' || code === 'mics_identical') now = 'fail';
+    else if (code === 'mic_dropout') now = s.floor || 'fail';
+    else if (code === 'mic_silent_head' || code === 'mic_silent_span') now = !s.gap && track.silent_ms >= FAIL_FRACTION * track.duration_s * 1000 ? 'fail' : 'warn';
+    else if (code === 'mic_zero_run') now = !s.gap && !s.zero && track.longest_zero_ms >= ZERO_FAIL_MS ? 'fail' : 'warn';
+    if (now === 'fail') return 'fail';
+    level = now;
+  }
+  return level;
 }
 
 /** Streaming stats for one interleaved stereo float track. */
@@ -219,7 +296,8 @@ function summarizeTrack(index, stats) {
     }
   }
   if (stats.clipped >= CLIP_WARN_SAMPLES) codes.push('mic_clipped');
-  return {
+  const tail = quietTail(stats.seconds);
+  return Object.assign(tail >= FLOOR_MIN_S ? { quiet_tail_s: tail } : {}, {
     index,
     label: 'Mic ' + (index + 1),
     duration_s: round1(stats.durationS),
@@ -234,7 +312,7 @@ function summarizeTrack(index, stats) {
     level: codes.length === 0 ? 'ok' : (fail ? 'fail' : 'warn'),
     _fp: allZero ? null : stats.fingerprint,
     _seconds: stats.seconds,
-  };
+  });
 }
 
 /** Pure: track entries -> the contract audio_health block. */
@@ -252,13 +330,14 @@ function summarizeTake(tracks) {
     }
   }
   const flat = flatTogether(tracks.map((t) => t._seconds));
-  if (flat) {
-    for (const t of tracks) {
-      if (t.codes.includes('mic_silent') || t.codes.includes('mic_dropout')) continue;
-      t.floor_from = t.level;
-      t.codes.push('mic_dropout');
-      t.level = 'fail';
-    }
+  for (const t of tracks) {
+    if (t.codes.includes('mic_silent') || t.codes.includes('mic_dropout')) continue;
+    const tail = flatTail(t._seconds);
+    if (!flat && !tail) continue;
+    t.floor_from = t.level;
+    t.codes.push('mic_dropout');
+    if (tail) t.flat_tail = tail;
+    t.level = flat || t.level === 'fail' ? 'fail' : 'warn';
   }
   const codes = CODE_ORDER.filter((c) => tracks.some((t) => t.codes.includes(c)));
   const level = tracks.some((t) => t.level === 'fail') ? 'fail' : (tracks.some((t) => t.level === 'warn') ? 'warn' : 'ok');
@@ -268,7 +347,10 @@ function summarizeTake(tracks) {
     tracks: tracks.map((t) => { const out = Object.assign({}, t); delete out._fp; delete out._seconds; return out; }),
     identical_pairs: identicalPairs,
   };
-  if (flat) block.flat_together = flat;
+  if (flat) {
+    const others = flat.all.filter(([from, s]) => from !== flat.longest.from_s || s !== flat.longest.s);
+    block.flat_together = Object.assign({}, flat.longest, others.length ? { others } : {});
+  }
   return block;
 }
 
@@ -384,13 +466,18 @@ function analyzeMasterAudio(masterPath, options) {
 /** Compact one-line summary for agent.log. */
 function describeAudioHealth(block) {
   if (!block) return 'audio unverified';
-  if (block.level === 'unknown') return 'audio unknown (' + (block.reason || '?') + ')';
-  const bad = (block.tracks || []).filter((t) => t.codes.length).map((t) => t.label.replace(' ', '') + '=' + t.codes.join('+') + (t.silent_ms ? '(' + (t.silent_ms / 1000).toFixed(1) + 's)' : ''));
-  return 'audio ' + block.level + (bad.length ? ' ' + bad.join(' ') : '');
+  const watched = block.live_watch === false ? ' (no live watch)' : block.live_watch === 'partial' ? ' (live watch ran for part of the take)' : '';
+  if (block.level === 'unknown') return 'audio unknown (' + (block.reason || '?') + ')' + watched;
+  const bad = (block.tracks || []).filter((t) => t.codes.length || t.not_in_use).map((t) => t.label.replace(' ', '') + '=' + (t.codes.join('+') || 'input_not_in_use') + (t.silent_ms ? '(' + (t.silent_ms / 1000).toFixed(1) + 's)' : '') + (t.live_dead_spans ? '[meter dead ' + t.live_dead_spans.map(([from, s]) => from + 's+' + s + 's').join(',') + ']' : ''));
+  const codes = (block.codes || []).filter((c) => c.startsWith('sound_'));
+  return 'audio ' + block.level + (bad.length ? ' ' + bad.join(' ') : '') + (codes.length ? ' ' + codes.join(' ') : '') + watched;
 }
 
 module.exports = {
+  FAIL_FRACTION,
+  FLOOR_MIN_S,
   SILENT_DB,
+  levelOf,
   analyzeMasterAudio,
   startMasterAudioAnalysis,
   createTrackAnalyzer,

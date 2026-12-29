@@ -284,7 +284,9 @@ function evaluateAudio(meters, info, checkedAt, micNames, options) {
   if (meters && !meters.available) codes.add('meters_unavailable');
   // Before a take only: every mic at the volume-zero floor. One quiet mic is normal (an
   // empty chair), and during a take a pause is not a fault.
-  if (options && options.beforeTake && names.every((name) => mics[name].peak_db !== null && mics[name].peak_db < VERY_QUIET_DB)) codes.add('mics_very_quiet');
+  // A gate or noise suppression takes an idle mic far under the floor: those say nothing.
+  const open = options && options.beforeTake ? names.filter((name) => !(options.gated || []).includes(name)) : [];
+  if (open.length && open.every((name) => mics[name].peak_db !== null && mics[name].peak_db < VERY_QUIET_DB)) codes.add('mics_very_quiet');
   if (facts.evoPresent === false) { codes.add('evo_missing'); warnOnly = false; }
   const ordered = CODE_ORDER.filter((c) => codes.has(c));
   const level = ordered.length === 0 ? 'ok' : (warnOnly ? 'warn' : 'fail');
@@ -374,6 +376,16 @@ function sleep(ms) {
   return new Promise((resolve) => { const t = setTimeout(resolve, ms); if (t.unref) t.unref(); });
 }
 
+/** The mics with a filter that can turn a quiet moment into (near) zero. Never throws. */
+async function gatedMics(client, micNames) {
+  const gated = await Promise.all(micNames.map(async (sourceName) => {
+    const res = await safeRequest(client, 'GetSourceFilterList', { sourceName });
+    const filters = ok(res) && Array.isArray(data(res).filters) ? data(res).filters : [];
+    return filters.some((f) => f && f.filterEnabled !== false && GATE_FILTER_RE.test(String(f.filterKind || ''))) ? sourceName : null;
+  }));
+  return gated.filter(Boolean);
+}
+
 /**
  * The agent's mic monitor: idle checks on a short-lived client, and one client
  * kept open for the length of a take (meters + the RecordStateChanged event the
@@ -429,7 +441,12 @@ function createAudioMonitor(options) {
     }
     try {
       const [settings] = await Promise.all([readAudioSettings(client, micNames, opts), sleep(windowMs)]);
-      return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames, { beforeTake: true }), frames, 'idle');
+      const meters = analyzeMeters(frames, micNames);
+      const at = new Date().toISOString();
+      let block = evaluateAudio(meters, settings, at, micNames, { beforeTake: true });
+      // The filters are read only when the answer depends on them.
+      if (block.codes.includes('mics_very_quiet')) block = evaluateAudio(meters, settings, at, micNames, { beforeTake: true, gated: await gatedMics(client, micNames) });
+      return withSignal(block, frames, 'idle');
     } catch (e) {
       return unknownAudio('audio_check_failed: ' + (e && (e.message || e)));
     } finally {
@@ -443,7 +460,8 @@ function createAudioMonitor(options) {
     if (!t.client) return unknownAudio('obs_unreachable');
     const settings = await readAudioSettings(t.client, micNames, opts);
     const beforeTake = t.recordStartedAtMs === null;
-    return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames, { beforeTake }), frames, 'take');
+    if (beforeTake) await t.filtersRead;
+    return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames, { beforeTake, gated: t.gated }), frames, 'take');
   }
 
   /**
@@ -513,7 +531,7 @@ function createAudioMonitor(options) {
    */
   function beginTake() {
     if (take) return take;
-    const t = { frames: [], client: null, timer: null, alert: null, recordStartedAt: null, recordStartedAtMs: null, connected: null, preStart: null, watch: createMicWatch(micNames), gated: [] };
+    const t = { frames: [], client: null, timer: null, alert: null, recordStartedAt: null, recordStartedAtMs: null, connected: null, preStart: null, watch: createMicWatch(micNames), gated: [], filtersRead: null };
     take = t;
     const onEvent = (type, payload) => {
       const now = Date.now();
@@ -539,11 +557,7 @@ function createAudioMonitor(options) {
         if (take !== t) { client.close(); return false; }
         t.client = client;
         // Not awaited: a mic behind a gate reads zero when quiet, so the watch leaves it alone.
-        Promise.all(micNames.map(async (sourceName) => {
-          const res = await safeRequest(client, 'GetSourceFilterList', { sourceName });
-          const filters = ok(res) && Array.isArray(data(res).filters) ? data(res).filters : [];
-          if (filters.some((f) => f && f.filterEnabled !== false && GATE_FILTER_RE.test(String(f.filterKind || '')))) t.gated.push(sourceName);
-        })).catch(() => {});
+        t.filtersRead = gatedMics(client, micNames).then((names) => { t.gated.push(...names); }).catch(() => {});
         return true;
       } catch (e) {
         warn('take mic watch could not connect to OBS: ' + (e && (e.message || e)));
