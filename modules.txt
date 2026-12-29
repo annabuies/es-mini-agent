@@ -3,9 +3,10 @@
 # A file missing from this list is a file the agent will not have after an
 # install or a self-update -- which is exactly how the agent once shipped
 # without aws-creds.js and crash-looped on someone else's machine.
-# server.js stays LAST: self-update copies in list order, so an interrupted update leaves the
-# old server.js (which does not need the new files), never a new one missing a module.
-# So a module must keep working with the previous server.js.
+# Order matters: self-update copies in list order, so every module sits AFTER the local modules
+# it requires, and server.js stays LAST. An update cut off half-way then leaves the old
+# server.js, never a new file whose module is missing. A test checks the whole list.
+# So a module must keep working with the previous server.js and the previous modules.
 # 2026-12-29: audio-rate.js (interface at 48000 Hz), mic-watch.js (dead mics in a finished take) added.
 # 2026-12-28: room-report.js added (read back by the starter after an install; the agent never loads it).
 # 2026-12-25: camera-comeback.js, obs-recover.js added (preset 1 when a camera returns; op obs_recover).
@@ -17,25 +18,26 @@
 # 2026-09-08: r2-upload.js renamed storage-upload.js (the agent has used S3 since 2026-07-30); the updater leaves the old file in place as dead code.
 log-timestamps.js
 obs-control.js
+webhook-outbox.js
 storage-upload.js
+watch-rendition.js
 upload-queue.js
 aws-creds.js
 self-update.js
 fetch-docs.js
 evo-audio.js
+digest-auth.js
 ptz.js
 cam-reach.js
 disk-usage.js
-digest-auth.js
 cam-settings.js
 power.js
 rtsp-capture.js
 take-health.js
-audio-check.js
 audio-health.js
-watch-rendition.js
+mic-watch.js
+audio-check.js
 heartbeat-state.js
-webhook-outbox.js
 auto-stop.js
 remote-access.js
 room-state.js
@@ -43,5 +45,4 @@ camera-comeback.js
 obs-recover.js
 room-report.js
 audio-rate.js
-mic-watch.js
 server.js

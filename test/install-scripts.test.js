@@ -645,6 +645,22 @@ test('modules.txt lists every module server.js requires above server.js (self-up
   assert.deepEqual(required.filter((name) => !(list.indexOf(name) >= 0 && list.indexOf(name) < list.indexOf('server.js'))), []);
 });
 
+test('modules.txt: every module sits after the local modules it requires, server.js last (an update cut off half-way still starts)', () => {
+  const list = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8')
+    .split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+  assert.equal(list[list.length - 1], 'server.js');
+  const late = [];
+  list.forEach((name, at) => {
+    const src = fs.readFileSync(path.join(projectDir, name), 'utf8');
+    // Requires at any depth of the file count, lazy ones too.
+    for (const m of src.matchAll(/require\(\s*['"]\.\/([A-Za-z0-9._-]+?)(?:\.js)?['"]\s*\)/g)) {
+      const needs = list.indexOf(m[1] + '.js');
+      if (needs < 0 || needs > at) late.push(`${name} requires ${m[1]}.js`);
+    }
+  });
+  assert.deepEqual(late, []);
+});
+
 test('modules.txt ships the Build 42 modules server.js requires', () => {
   const manifest = fs.readFileSync(path.join(projectDir, 'modules.txt'), 'utf8');
   for (const name of ['audio-check.js', 'audio-health.js', 'watch-rendition.js']) assert.match(manifest, new RegExp('^' + name.replace('.', '\\.') + '$', 'm'));
