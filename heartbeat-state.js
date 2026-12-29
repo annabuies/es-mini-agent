@@ -68,7 +68,7 @@ function compactAudio(block, options) {
  * The heartbeat state object from the agent's cached samples (never I/O).
  * inputs: { recording, paused, uploadsQueued, masterActive, cameraReachability,
  *           diskUsage, powerHealth, audio (full or compact block), webhookPending,
- *           previewCamera, remoteAccess, obs, iface, soundFix, lookSkipped }
+ *           previewCamera, remoteAccess, obs, iface, lookSkipped }
  * webhook_pending (A8) is omitted when nothing is pending (the cloud alerts on
  * count > 0 only); else { count, oldest_age_s } plus gave_up when any gave up.
  */
