@@ -14,7 +14,7 @@ Bench-1, 29 Dec 2026:
 Goal: nobody has to drive to a room to fix sound.
 
 ## Branch
-es-mini-agent `claude/mini-sound-1229-20261229`, base `d7d761b` (v2026.12.28-1). Diff: `git diff d7d761b..HEAD`. No version bump: the number is picked at release.
+es-mini-agent `claude/mini-sound-1229-20261229`, base `d7d761b` (v2026.12.28-1). Diff: `git diff d7d761b..HEAD`. Version 2026.12.29-1 (server.js, package.json, preview relay script, two tests).
 
 ## What changed (claims to check)
 - `audio-rate.js` (new): reads rates and sets the Audient interface to 48000 Hz through `/usr/bin/osascript` (CoreAudio), no root, nothing installed. Never while a take is starting, running, paused or stopping, or when OBS is up and does not say. A starting take kills a pending write and never waits. Read back after 3 s; 3 tries a check, 6 writes an hour, then `stuck`. Checks every 10 s for 3 minutes after the agent starts, then every 60 s, and on `preview_start`. `audio_evo {"action":"restart"}`: another speed and back, then the mic check. `AUDIO_RATE_FIX=0` switches it off. Under `node --test` nothing runs unless `ES_OSASCRIPT` names a stand-in.
@@ -38,6 +38,9 @@ es-mini-agent `claude/mini-sound-1229-20261229`, base `d7d761b` (v2026.12.28-1).
 8. `bootstrap.sh` under `/bin/bash` 3.2 with `set -u`; a Mac that asks for permission with nobody there; a Mini with an older agent installed.
 9. Old Worker, old database, old app: nothing may need them changed. New code `mics_very_quiet` and `mic_dropout` must read sensibly in the app (es-os-app `lib/audio-status.js`, `index.html audioHealthIssues`).
 10. Shared with `claude/es-camera-nudge-20261229`: `server.js`, `heartbeat-state.js`, `test/agent-master.test.js`, `test/heartbeat-state.test.js`.
+
+11. `recordingElsewhere` / `obsRecording`: `getObsClient()` or `ensureConnected()` failing counts as "not recording". Can OBS be recording while its websocket refuses, times out or rejects the password (agent restarted mid-take, OBS busy, wrong password)? If so the interface is changed during a take.
+12. The bench stands at 96000 right now and the room is empty. After `update` the agent changes a live interface within seconds, with OBS and Loopback open. What would the heartbeat show if that killed the sound, and what are the steps to get back from far away?
 
 ## Known limits / not proven
 - No rate change has ever been made by this code on real hardware. Not proven under launchd or on macOS 15; proven on the builder's Mac only for reading (and that a write request for a device that does not exist reaches CoreAudio).
