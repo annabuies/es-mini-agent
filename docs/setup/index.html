@@ -200,7 +200,7 @@ dd{margin:0}
 <h3 tabindex="-1">Check it worked</h3>
 <p>Look at the last lines in Terminal.</p>
 <div class="see"><span class="k">You should see</span><p>"DONE: agent SUCCESS". In the report above it: "uploads: on", "lights: power strip http://" and the address, and "mics:" with the names you typed. Also "remote access: connected", "screen sharing: on", "automatic login: on" and "FileVault: off". Tell me, and I check that the room shows online and turn on the lights for its bookings.</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>"uploads: missing", or "lights: missing" when the room has a power strip, or "not usable"? Send me the report, everything from "===== ES MINI INSTALL REPORT =====" to the end. I fix it from my side. A line that says "wrong" or "missing" goes to me the same way. If I send you a storage file, the report says which line to run. Anything else: send me the same. No report? Send the whole window, with the setup code covered.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>"uploads: missing", or "lights: missing" when the room has a power strip, or "not usable"? Send me the report, everything between "===== ES MINI STARTER REPORT =====" and "===== END OF REPORT =====". I fix it from my side. A line that says "wrong" or "missing" goes to me the same way. If I send you a storage file, the report says which line to run. Anything else: send me the same. No report? Send the whole window, with the setup code covered.</p></div>
 </section>
 <section class="step" data-next="Recorded, next">
 <h3 tabindex="-1">One test take</h3>
@@ -221,7 +221,7 @@ dd{margin:0}
 <div class="copy"><code id="c-again">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-again">Copy</button></div>
 <p>Type <b>yes</b> when it asks.</p>
 <div class="see"><span class="k">You should see</span><p>"DONE" at the end. Above it, "OBS settings backup: copied and verified", and no line that says "wrong".</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>Send me everything between "===== ES MINI STARTER REPORT =====" and "===== END OF REPORT =====".</p></div>
 </section>
 <section class="step" data-next="All done">
 <h3 tabindex="-1">Before you leave</h3>
@@ -264,7 +264,7 @@ dd{margin:0}
 <div class="copy"><code id="c-update">curl -fsSL https://evrybdystudios.com/install/mini | bash</code><button type="button" data-copy="c-update">Copy</button></div>
 <p>If it says "Type yes and press Return", type <b>yes</b>. If it shows "REMOTE ACCESS: sign in now" and I gave you no account for it, press <kbd>Return</kbd>.</p>
 <div class="see"><span class="k">You should see</span><p>The last lines say "DONE", with agent "SUCCESS" or "ALREADY INSTALLED (no change)". The report also says "uploads: on", "lights:" and "mics:".</p></div>
-<div class="fail"><span class="k">If you see something else</span><p>Send me everything from "===== ES MINI INSTALL REPORT =====" to the end. No report? Send the whole window, with the setup code covered.</p></div>
+<div class="fail"><span class="k">If you see something else</span><p>Send me everything between "===== ES MINI STARTER REPORT =====" and "===== END OF REPORT =====". No report? Send the whole window, with the setup code covered.</p></div>
 </section>
 </div>
 

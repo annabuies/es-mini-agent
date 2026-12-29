@@ -64,6 +64,20 @@ else
 fi
 info() { printf '%s[es-mini]%s %s\n' "$CYA" "$RST" "$*"; }
 ok()   { printf '%s[ok]%s %s\n' "$GRN" "$RST" "$*"; }
+# A word of a command somebody copies from a chat: bare when it can be, so no quote can be
+# turned into a curly one on the way; otherwise in straight single quotes.
+shell_word() {
+  case "$1" in
+    ''|*[!A-Za-z0-9_./-]*) local q="'\\''"; printf "'%s'" "${1//\'/$q}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+# The one line (bootstrap.sh) shows one report block of its own: it names a file in
+# ES_MINI_REPORT_OUT and takes its lines from there, so this block is not shown twice.
+show_report() {
+  if [ -n "${ES_MINI_REPORT_OUT:-}" ] && printf '%s\n' "$1" > "$ES_MINI_REPORT_OUT" 2>/dev/null; then return 0; fi
+  printf '%s\n' "$1"
+}
 warn() { printf '%s[warn]%s %s\n' "$YLW" "$RST" "$*"; WARNINGS="${WARNINGS}${WARNINGS:+; }$*"; }
 err()  { printf '%s[error]%s %s\n' "$RED" "$RST" "$*" 1>&2; }
 die()  { err "$*"; printf '\n%s%sSTOPPED: nothing was changed by this step.%s\n' "$RED" "$BOLD" "$RST" 1>&2; exit 1; }
@@ -613,18 +627,15 @@ if [ "$ROLLBACK" = 1 ]; then
   NODE_BIN="$(find_node "$("$PB" -c 'Print :ProgramArguments:0' "$BK_RB/com.es.mini-agent.plist" 2>/dev/null || true)" || true)"
   [ -n "$NODE_BIN" ] || die "rollback: Node 22+ not found (needed only to read the agent's answers)"
   if do_rollback "$BK_RB" manual; then
-    cat <<EOF
-
-${GRN}${BOLD}ROLLED BACK${RST}
-===== ES MINI ROLLBACK REPORT =====
+    printf '\n%s%sROLLED BACK%s\n' "$GRN" "$BOLD" "$RST"
+    show_report "===== ES MINI ROLLBACK REPORT =====
 result: ROLLED BACK
 agent: ${RB_VERSION}
 folder: $("$PB" -c 'Print :WorkingDirectory' "$PL")
 pid: ${RB_PID}
 restored from: ${BK_RB}
 time (UTC): ${TS}
-===================================
-EOF
+==================================="
     exit 0
   fi
   die "rollback did not read back cleanly. Do not retry; send Anna this whole window."
@@ -731,18 +742,15 @@ fi
 if [ "$LIVE" = "$NEW" ] && [ "$FROM_VERSION" = "$V" ] && [ -z "$SET_LINES" ] && [ "$INSTALL_OBS_LAUNCHER" = 0 ]; then
   info "agent $V from $NEW is already running: reading back, changing nothing"
   if readback "$V" "$NEW" "" 0 0 0 ""; then
-    cat <<EOF
-
-${GRN}${BOLD}ALREADY INSTALLED: nothing changed${RST}
-===== ES MINI INSTALL REPORT =====
+    printf '\n%s%sALREADY INSTALLED: nothing changed%s\n' "$GRN" "$BOLD" "$RST"
+    show_report "===== ES MINI INSTALL REPORT =====
 result: ALREADY INSTALLED (no change)
 agent: $RB_VERSION  commit: $RB_COMMIT
 folder: $NEW
 pid: $RB_PID
 env keys ($(printf '%s' "$OLD_NAMES" | wc -w | tr -d ' ')): $OLD_NAMES
 time (UTC): $TS
-==================================
-EOF
+=================================="
     exit 0
   fi
   die "agent $V is configured but did not read back: $RB_RESULT"
@@ -986,7 +994,8 @@ install_obs_launcher() {
       && ok "Cleared the macOS list of apps to reopen at login" \
       || warn "Could not clear the macOS list of apps to reopen at login."
   fi
-  warn "Remove OBS from System Settings > General > Login Items to avoid duplicate launches."
+  # The one line checks Login Items itself and says what it found (bootstrap.sh).
+  [ -n "${ES_MINI_REPORT_OUT:-}" ] || warn "If OBS is under Open at Login in System Settings > General > Login Items, select it there and press the minus button."
   install_boot_cleanup "$PROJECT_DIR"
   lock_reopen_lists
 }
@@ -1140,10 +1149,12 @@ obs boot cleanup: $BOOT_REPORT
 reopen lists: $REOPEN_REPORT
 macOS: $(sw_vers -productVersion 2>/dev/null || echo unknown)
 warnings: ${WARNINGS:-none}
-rollback: /bin/bash "$BK/install.sh" --rollback "$BK"
+rollback: /bin/bash $(shell_word "$BK/install.sh") --rollback $(shell_word "$BK")
 time (UTC): $TS
 ==================================
 EOF
 )"
 printf '%s\n' "$REPORT" > "$BK/REPORT.txt"
-printf '\n%s%sSUCCESS: agent %s is running from %s%s\n%s\n\nSend Anna everything from ===== to =====.\n' "$GRN" "$BOLD" "$V" "$NEW" "$RST" "$REPORT"
+printf '\n%s%sSUCCESS: agent %s is running from %s%s\n' "$GRN" "$BOLD" "$V" "$NEW" "$RST"
+show_report "$REPORT"
+[ -n "${ES_MINI_REPORT_OUT:-}" ] || printf '\nSend Anna everything from ===== to =====.\n'
