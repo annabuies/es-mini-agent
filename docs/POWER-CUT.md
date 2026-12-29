@@ -15,7 +15,7 @@ Nothing here is proven on a real Mini yet.
 
 ## Sound speed (`audio-rate.js`)
 
-At The Florence the interface came back at 96000 Hz after a power cut with Loopback at 48000 Hz, after it had been set to 48000 by hand (29 Dec 2026). So the agent does not set it once. It reads both rates every 10 s for the first 3 minutes, then about every minute (so also after the interface reappears), when a preview starts, and when the install line runs. Only the Audient interface is ever written.
+On bench-1 the interface came back at 96000 Hz after a power cut with Loopback at 48000 Hz, minutes after it had been set to 48000 by hand (29 Dec 2026). So the agent does not set it once. It reads both rates every 10 s for the first 3 minutes, then about every minute (so also after the interface reappears), when a preview starts, and when the install line runs. Only the Audient interface is ever written.
 
 The `diag` op answers `audio_rate.state`. The heartbeat adds `iface.fix` only while something is wrong (`waiting`, `stuck`, `unsupported`), and `iface.set_at` once the agent has changed it back.
 

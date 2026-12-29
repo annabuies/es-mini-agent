@@ -1512,7 +1512,14 @@ const rateGuard = OBS_MODE_ACTIVE && process.env.AUDIO_RATE_FIX !== '0' ? create
     try { client = await getObsClient(); } catch (_) { return false; }
     return (await getMasterRecordStatus(client)).outputActive !== false;
   },
-  onChange: () => roomState.sampleIface(),
+  onChange: () => {
+    roomState.sampleIface();
+    // Nobody has proven a change is harmless on this hardware: read the mics again, so the
+    // heartbeat's verdict is about the sound after it, not before it.
+    setTimeout(() => {
+      if (audioMonitor && !state.recording && !startInFlight && !audioMonitor.takeActive()) audioMonitor.check('sound_speed').catch(() => {});
+    }, SOUND_RESTART_SETTLE_MS).unref();
+  },
 }) : null;
 
 /** audio_evo { action: 'restart' }: the interface to another speed and back, then what the mics read. */

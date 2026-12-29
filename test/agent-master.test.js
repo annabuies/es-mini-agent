@@ -1389,15 +1389,19 @@ function soundStub(t, options) {
   return stubOsascript(dir, options);
 }
 
-test('the agent sets the interface to 48000 after it starts, with nobody asking', { timeout: 15000 }, async (t) => {
+test('the agent sets the interface to 48000 after it starts, with nobody asking', { timeout: 25000 }, async (t) => {
   const stub = soundStub(t, { rate: 96000 });
-  const agent = await startAgent(t, { env: { ES_OSASCRIPT: stub.bin } });
+  const audioRequests = [];
+  const agent = await startAgent(t, { env: { ES_OSASCRIPT: stub.bin, SOUND_RESTART_SETTLE_MS: '2500', AUDIO_METER_WINDOW_MS: '300' }, obs: { audioRequests } });
+  const micChecks = () => audioRequests.filter((r) => r.type === 'GetInputList').length;
   await waitFor(() => stub.rate() === 48000, 10000);
   let diag;
   // The state is reported once the speed has been read back.
   await waitFor(async () => { diag = await postAgent(agent.agentPort, 'diag'); return !!diag.audio_rate; }, 10000);
   assert.ok(['set', 'ok'].includes(diag.audio_rate.state), diag.audio_rate.state);
   assert.ok(diag.mac && 'obs_in_login_items' in diag.mac);
+  // The check at boot, then one more for the sound after the change.
+  await waitFor(() => micChecks() >= 2, 12000);
 });
 
 test('audio_evo restart: speeds there and back with the mics after, refused during a take', { timeout: 30000 }, async (t) => {
