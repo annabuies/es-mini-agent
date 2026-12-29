@@ -147,3 +147,20 @@ test('heartbeat: look_skipped is carried when set, and gives way before obs and 
     assert.deepEqual(state.iface, iface);
   }
 });
+
+test('heartbeat: the sound speed fields ride on iface, fit the cap, and give way before obs and iface', () => {
+  const obs = { ws: 1, st: 'force_quit_recovered', aud: 'missing', at: '2026-12-29T23:03:00Z', v: '33.0.3', mac: '26.5.1' };
+  const iface = { ok: 1, r: 192000, l: 192000 };
+  const soundFix = { fix: 'unsupported', set_at: '2026-12-29T23:03:00.000Z' };
+  const inputs = { ...worstCaseInputs(), obs, iface, soundFix };
+  inputs.audio.codes = [...ALL_CODES, 'mics_very_quiet'];
+  assert.deepEqual(buildHeartbeatState(inputs).iface, { ...iface, ...soundFix });
+  for (const cap of [2048, 1700, 1400]) {
+    const json = heartbeatStateJson(inputs, cap);
+    const state = JSON.parse(json);
+    assert.ok(Buffer.byteLength(json) <= cap, `${Buffer.byteLength(json)} > ${cap}`);
+    assert.deepEqual(state.obs, obs);
+    assert.deepEqual([state.iface.ok, state.iface.r, state.iface.l], [1, 192000, 192000]);
+  }
+  assert.deepEqual(heartbeatStateJson({ iface, soundFix: null }), heartbeatStateJson({ iface }), 'nothing to say adds nothing');
+});

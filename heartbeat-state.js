@@ -68,7 +68,7 @@ function compactAudio(block, options) {
  * The heartbeat state object from the agent's cached samples (never I/O).
  * inputs: { recording, paused, uploadsQueued, masterActive, cameraReachability,
  *           diskUsage, powerHealth, audio (full or compact block), webhookPending,
- *           previewCamera, remoteAccess, obs, iface, lookSkipped }
+ *           previewCamera, remoteAccess, obs, iface, soundFix, lookSkipped }
  * webhook_pending (A8) is omitted when nothing is pending (the cloud alerts on
  * count > 0 only); else { count, oldest_age_s } plus gave_up when any gave up.
  */
@@ -116,6 +116,11 @@ function buildHeartbeatState(inputs, options) {
     for (const [key, max] of [['at', 24], ['v', 12], ['mac', 10]]) if (short(o[key], max)) out.obs[key] = short(o[key], max);
   }
   if (i.iface && typeof i.iface === 'object') out.iface = { ok: i.iface.ok ? 1 : 0, r: num(i.iface.r), l: num(i.iface.l) };
+  // The sound speed guard: when it last set 48000, and `fix` while it could not.
+  if (out.iface && i.soundFix) {
+    if (typeof i.soundFix.fix === 'string') out.iface.fix = i.soundFix.fix.slice(0, 11);
+    if (typeof i.soundFix.set_at === 'string') out.iface.set_at = i.soundFix.set_at.slice(0, 24);
+  }
   // Why preset 1 was not recalled for a camera that came back (camera-comeback.js).
   if (typeof i.lookSkipped === 'string' && i.lookSkipped) out.look_skipped = i.lookSkipped.slice(0, 16);
   const wp = i.webhookPending;
@@ -137,6 +142,7 @@ function heartbeatStateJson(inputs, maxBytes) {
   if (Buffer.byteLength(json) <= cap) return json;
   // remote_access goes first: it must never push out what the heartbeat already carried.
   if (inputs && inputs.remoteAccess) return heartbeatStateJson({ ...inputs, remoteAccess: null }, cap);
+  if (inputs && inputs.soundFix) return heartbeatStateJson({ ...inputs, soundFix: null }, cap);
   if (inputs && inputs.lookSkipped) return heartbeatStateJson({ ...inputs, lookSkipped: null }, cap);
   const noRoute = buildHeartbeatState(inputs, { route: false });
   json = JSON.stringify(noRoute);

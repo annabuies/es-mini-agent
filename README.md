@@ -160,6 +160,7 @@ After a master upload confirms, the agent probes its audio streams and stream-co
 
 ## Contract (what the Cloudflare Worker expects back)
 
+- `audio_evo` with `{"action":"restart"}` → `{ ok, action, rate_before, changed_to, rate_after, loopback_rate, audio }`, or `{ ok: false, reason }` (`busy_recording` during a take). It changes the interface to another sound speed and back. See [docs/POWER-CUT.md](docs/POWER-CUT.md), which also covers the automatic 48000 Hz check and its off switch `AUDIO_RATE_FIX=0`.
 - `start`, `status`, `resume` → `{ ok, recording, feeds_writing }` (demo mode keeps `feeds_writing: null`; OBS mode reports a verified count when recording and `0` when idle)
 - `stop` → `{ ok, saved }`, plus in OBS mode the file check below
 - OBS-mode `start` and `status` (recording) also return `cameras: { camN: { capture_mode: 'rtsp'|'source_record', fallback, fallback_reason?, writing? } }` and `fallback_sources: [...]` (cameras configured for RTSP that are on Source Record this take). `feeds_writing` counts RTSP cameras by their files growing on disk. Idle `status` carries `last_take` (the last stop's `saved`, `health`, `files`, `failed_files`, `fallback_sources`).

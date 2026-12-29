@@ -25,6 +25,10 @@
 //   mic_zero_run      >= 250 ms of exact digital zero                  -> warn, fail at >= 1 s
 //   mic_clipped       >= 480 samples (10 ms) at or over 0.999 FS       -> warn
 //   mics_identical    two tracks decode to the same PCM (not all-zero) -> fail
+//   mic_dropout       every track sat on one steady low floor together for >= 20 s -> fail
+//                     (bench-1 29 Dec: four dead mics encode to -79.6 dB RMS, -69 dB peak,
+//                     above the silent line). A real quiet room moves. mic-watch.js takes
+//                     it back when the live meters saw every mic alive throughout.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -46,8 +50,14 @@ const CLIP_LEVEL = 0.999;
 const CLIP_WARN_SAMPLES = 480;
 const MAX_TRACKS = 4;
 const MAX_SPANS_REPORTED = 5;
+// The flat floor: seconds under FLOOR_MAX_DB where no track's level moves more than
+// FLOOR_STEADY_DB and all tracks are within FLOOR_SAME_DB of each other.
+const FLOOR_MAX_DB = -65;
+const FLOOR_STEADY_DB = 0.5;
+const FLOOR_SAME_DB = 1;
+const FLOOR_MIN_S = 20;
 const NICE_BIN = '/usr/bin/nice';
-const CODE_ORDER = ['mic_silent', 'mic_silent_head', 'mic_silent_span', 'mic_zero_run', 'mic_clipped', 'mics_identical'];
+const CODE_ORDER = ['mic_silent', 'mic_dropout', 'mic_silent_head', 'mic_silent_span', 'mic_zero_run', 'mic_clipped', 'mics_identical'];
 
 function round1(n) {
   return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
@@ -55,6 +65,46 @@ function round1(n) {
 
 function toDb(x) {
   return x > 0 ? round1(20 * Math.log10(x)) : null;
+}
+
+/** RMS dBFS of each whole second, from the 50 ms window energies. -200 = digital zero. */
+function secondLevels(windows, counts) {
+  const per = Math.round(1 / WINDOW_S);
+  const out = [];
+  for (let i = 0; i + per <= windows.length; i += per) {
+    let sum = 0;
+    let frames = 0;
+    for (let j = i; j < i + per; j += 1) { sum += windows[j]; frames += counts[j]; }
+    const meanSq = sum / (frames * CHANNELS);
+    out.push(meanSq > 0 ? Math.max(-200, 10 * Math.log10(meanSq)) : -200);
+  }
+  return out;
+}
+
+/**
+ * The longest time all tracks sat together on one steady floor, as { from_s, s }, or
+ * null when it was shorter than FLOOR_MIN_S. One track says nothing: a person who
+ * never talks leaves a flat mic.
+ */
+function flatTogether(perTrack) {
+  if (perTrack.length < 2 || perTrack.some((t) => !Array.isArray(t))) return null;
+  const length = Math.min(...perTrack.map((t) => t.length));
+  let best = null;
+  let from = 0;
+  while (from < length) {
+    const min = perTrack.map(() => Infinity);
+    const max = perTrack.map(() => -Infinity);
+    let to = from;
+    for (; to < length; to += 1) {
+      const now = perTrack.map((t) => t[to]);
+      if (Math.max(...now) > FLOOR_MAX_DB || Math.max(...now) - Math.min(...now) > FLOOR_SAME_DB) break;
+      now.forEach((v, i) => { min[i] = Math.min(min[i], v); max[i] = Math.max(max[i], v); });
+      if (max.some((v, i) => v - min[i] > FLOOR_STEADY_DB)) break;
+    }
+    if (to - from >= FLOOR_MIN_S && (!best || to - from > best.s)) best = { from_s: from, s: to - from };
+    from += 1;
+  }
+  return best;
 }
 
 /** Streaming stats for one interleaved stereo float track. */
@@ -139,6 +189,7 @@ function createTrackAnalyzer() {
       longestZeroFrames: st.longestZero,
       spans: merged.map(([a, b]) => [a * WINDOW_S, (b - a) * WINDOW_S]),
       fingerprint,
+      seconds: secondLevels(st.windows, counts),
     };
   }
   return { push, finish };
@@ -182,6 +233,7 @@ function summarizeTrack(index, stats) {
     codes,
     level: codes.length === 0 ? 'ok' : (fail ? 'fail' : 'warn'),
     _fp: allZero ? null : stats.fingerprint,
+    _seconds: stats.seconds,
   };
 }
 
@@ -199,14 +251,25 @@ function summarizeTake(tracks) {
       t.level = 'fail';
     }
   }
+  const flat = flatTogether(tracks.map((t) => t._seconds));
+  if (flat) {
+    for (const t of tracks) {
+      if (t.codes.includes('mic_silent') || t.codes.includes('mic_dropout')) continue;
+      t.floor_from = t.level;
+      t.codes.push('mic_dropout');
+      t.level = 'fail';
+    }
+  }
   const codes = CODE_ORDER.filter((c) => tracks.some((t) => t.codes.includes(c)));
   const level = tracks.some((t) => t.level === 'fail') ? 'fail' : (tracks.some((t) => t.level === 'warn') ? 'warn' : 'ok');
-  return {
+  const block = {
     level,
     codes,
-    tracks: tracks.map((t) => { const out = Object.assign({}, t); delete out._fp; return out; }),
+    tracks: tracks.map((t) => { const out = Object.assign({}, t); delete out._fp; delete out._seconds; return out; }),
     identical_pairs: identicalPairs,
   };
+  if (flat) block.flat_together = flat;
+  return block;
 }
 
 function binOf(value, fallback) {

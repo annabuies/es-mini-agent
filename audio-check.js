@@ -17,13 +17,15 @@
 //     plugged in; the Loopback "EVO Ch1-4" devices persist without it.
 //
 // Verdict codes (the `audio` block contract): evo_missing, mic_muted, mic_silent
-// (digital zero; or peak below -90 dBFS = warn), mics_frozen (no meter updates,
+// (digital zero; or peak below -90 dBFS = warn), mics_very_quiet (before a take, every
+// mic at the volume-zero floor = warn), mics_frozen (no meter updates,
 // or values that never change), mics_identical (two mics carrying one signal),
 // mic_not_recorded (input missing, or none of its enabled tracks is recorded),
 // meters_unavailable (no meter events at all).
 
 const { ObsClient, EVENT_SUB_INPUT_VOLUME_METERS, EVENT_SUB_OUTPUTS } = require('./obs-control');
 const { readMicInput } = require('./evo-audio');
+const { createMicWatch, VERY_QUIET_DB } = require('./mic-watch');
 
 const DEFAULT_MICS = ['Mic 1', 'Mic 2', 'Mic 3', 'Mic 4'];
 const MAX_MICS = 4; // the master records tracks 1-4; audio-health reads at most 4
@@ -75,7 +77,9 @@ const MIC_CHECK_MS = 3000;
 const MIC_CHECK_STICKY_MS = 5 * 60 * 1000;
 const EVO_DEVICE_RE = /AppleUSBAudioEngine:Audient:EVO/i;
 const FAIL_CODES = ['evo_missing', 'mic_muted', 'mic_not_recorded', 'mics_frozen', 'mics_identical'];
-const CODE_ORDER = ['evo_missing', 'mic_muted', 'mic_not_recorded', 'mic_silent', 'mics_frozen', 'mics_identical', 'meters_unavailable'];
+// Filters that can turn a quiet moment into digital zero.
+const GATE_FILTER_RE = /noise_gate|noise_suppress|expander/;
+const CODE_ORDER = ['evo_missing', 'mic_muted', 'mic_not_recorded', 'mic_silent', 'mics_very_quiet', 'mics_frozen', 'mics_identical', 'meters_unavailable'];
 
 function ok(response) {
   return !!(response && response.requestStatus && response.requestStatus.result);
@@ -238,7 +242,7 @@ function recTrackList(recTracks) {
  * Pure. Builds the contract `audio` block from meters + OBS settings.
  * info: { mics: { name: { exists, muted, volume_mul, volume_db, tracks } }, recTracks, evoPresent, error }
  */
-function evaluateAudio(meters, info, checkedAt, micNames) {
+function evaluateAudio(meters, info, checkedAt, micNames, options) {
   const names = micNames || DEFAULT_MICS;
   const facts = info || {};
   const codes = new Set();
@@ -278,6 +282,9 @@ function evaluateAudio(meters, info, checkedAt, micNames) {
     mics[name] = entry;
   }
   if (meters && !meters.available) codes.add('meters_unavailable');
+  // Before a take only: every mic at the volume-zero floor. One quiet mic is normal (an
+  // empty chair), and during a take a pause is not a fault.
+  if (options && options.beforeTake && names.every((name) => mics[name].peak_db !== null && mics[name].peak_db < VERY_QUIET_DB)) codes.add('mics_very_quiet');
   if (facts.evoPresent === false) { codes.add('evo_missing'); warnOnly = false; }
   const ordered = CODE_ORDER.filter((c) => codes.has(c));
   const level = ordered.length === 0 ? 'ok' : (warnOnly ? 'warn' : 'fail');
@@ -422,7 +429,7 @@ function createAudioMonitor(options) {
     }
     try {
       const [settings] = await Promise.all([readAudioSettings(client, micNames, opts), sleep(windowMs)]);
-      return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames), frames, 'idle');
+      return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames, { beforeTake: true }), frames, 'idle');
     } catch (e) {
       return unknownAudio('audio_check_failed: ' + (e && (e.message || e)));
     } finally {
@@ -435,7 +442,8 @@ function createAudioMonitor(options) {
     const frames = t.frames.filter((f) => f.at >= since);
     if (!t.client) return unknownAudio('obs_unreachable');
     const settings = await readAudioSettings(t.client, micNames, opts);
-    return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames), frames, 'take');
+    const beforeTake = t.recordStartedAtMs === null;
+    return withSignal(evaluateAudio(analyzeMeters(frames, micNames), settings, new Date().toISOString(), micNames, { beforeTake }), frames, 'take');
   }
 
   /**
@@ -505,17 +513,23 @@ function createAudioMonitor(options) {
    */
   function beginTake() {
     if (take) return take;
-    const t = { frames: [], client: null, timer: null, alert: null, recordStartedAt: null, recordStartedAtMs: null, connected: null, preStart: null };
+    const t = { frames: [], client: null, timer: null, alert: null, recordStartedAt: null, recordStartedAtMs: null, connected: null, preStart: null, watch: createMicWatch(micNames), gated: [] };
     take = t;
     const onEvent = (type, payload) => {
       const now = Date.now();
       if (type === 'InputVolumeMeters') {
         t.frames.push(meterFrame(payload, now));
+        t.watch.frame(t.frames[t.frames.length - 1]);
         const keep = now - Math.max(takeWindowMs, windowMs) - 1000;
         while (t.frames.length && t.frames[0].at < keep) t.frames.shift();
-      } else if (type === 'RecordStateChanged' && payload && payload.outputState === 'OBS_WEBSOCKET_OUTPUT_STARTED' && t.recordStartedAtMs === null) {
-        t.recordStartedAtMs = now;
-        t.recordStartedAt = new Date(now).toISOString();
+      } else if (type === 'RecordStateChanged' && payload) {
+        if (payload.outputState === 'OBS_WEBSOCKET_OUTPUT_STARTED' && t.recordStartedAtMs === null) {
+          t.recordStartedAtMs = now;
+          t.recordStartedAt = new Date(now).toISOString();
+          t.watch.started(now);
+        } else if (payload.outputState === 'OBS_WEBSOCKET_OUTPUT_PAUSED') t.watch.paused(now);
+        else if (payload.outputState === 'OBS_WEBSOCKET_OUTPUT_RESUMED') t.watch.resumed(now);
+        else if (payload.outputState === 'OBS_WEBSOCKET_OUTPUT_STOPPING' || payload.outputState === 'OBS_WEBSOCKET_OUTPUT_STOPPED') t.watch.stopped(now);
       }
     };
     t.connected = (async () => {
@@ -524,6 +538,12 @@ function createAudioMonitor(options) {
         await client.ensureConnected();
         if (take !== t) { client.close(); return false; }
         t.client = client;
+        // Not awaited: a mic behind a gate reads zero when quiet, so the watch leaves it alone.
+        Promise.all(micNames.map(async (sourceName) => {
+          const res = await safeRequest(client, 'GetSourceFilterList', { sourceName });
+          const filters = ok(res) && Array.isArray(data(res).filters) ? data(res).filters : [];
+          if (filters.some((f) => f && f.filterEnabled !== false && GATE_FILTER_RE.test(String(f.filterKind || '')))) t.gated.push(sourceName);
+        })).catch(() => {});
         return true;
       } catch (e) {
         warn('take mic watch could not connect to OBS: ' + (e && (e.message || e)));
@@ -549,7 +569,9 @@ function createAudioMonitor(options) {
     clearInterval(t.timer);
     await t.connected.catch(() => false);
     try { if (t.client) t.client.close(); } catch (_) {}
-    return { alert: t.alert, recordStartedAt: t.recordStartedAt, recordStartedAtMs: t.recordStartedAtMs };
+    const watch = t.watch.result(Date.now());
+    for (const name of t.gated) if (watch.mics[name]) watch.mics[name].gated = true;
+    return { alert: t.alert, recordStartedAt: t.recordStartedAt, recordStartedAtMs: t.recordStartedAtMs, watch };
   }
 
   return {

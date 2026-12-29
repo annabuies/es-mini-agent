@@ -53,7 +53,37 @@ const run = (cmd, args) => new Promise((resolve) => {
   execFile(cmd, args, { timeout: 20000, maxBuffer: 1 << 20 }, (err, stdout) => resolve(err ? null : String(stdout)));
 });
 
-function createRoomState({ obsVersion, statePath = defaultStatePath(), exec = run, log = console.warn }) {
+/** Whether anything by this exact name is running: pgrep prints process ids only. */
+const running = (name) => new Promise((resolve) => {
+  execFile('/usr/bin/pgrep', ['-x', name], { timeout: 5000 }, (err) => resolve(!err ? true : (err.code === 1 ? false : null)));
+});
+
+/**
+ * What a visit would check by eye, for `diag`: who logs in by itself, start after a
+ * power cut, Loopback running, and OBS in Login Items as the last install line saw it
+ * (the agent cannot ask macOS for that without a permission window). null = not known.
+ */
+async function readMacFacts({ exec = run, alive = running, loginItemsPath = path.join(path.dirname(defaultStatePath()), 'login-items.json'), user = os.userInfo().username } = {}) {
+  const [who, power, loopback, loopbackd] = await Promise.all([
+    exec('defaults', ['read', '/Library/Preferences/com.apple.loginwindow', 'autoLoginUser']),
+    exec('pmset', ['-g']),
+    alive('Loopback'),
+    alive('loopbackd'),
+  ]);
+  const auto = power ? (power.match(/^\s*autorestart\s+(\d)\s*$/m) || [])[1] : undefined;
+  let items = null;
+  try { items = JSON.parse(fs.readFileSync(loginItemsPath, 'utf8')); } catch (_) { /* no install line has written it */ }
+  return {
+    // `defaults` fails both when nobody is set and when it cannot be read: not told apart.
+    auto_login: who === null ? null : who.trim() === user,
+    auto_restart: auto === undefined ? null : auto === '1',
+    loopback_running: loopback === true || loopbackd === true ? true : (loopback === false && loopbackd === false ? false : null),
+    obs_in_login_items: items && typeof items.obs === 'boolean' ? items.obs : null,
+    login_items_checked_at: items && typeof items.at === 'string' ? items.at : null,
+  };
+}
+
+function createRoomState({ obsVersion, soundCheck, macFacts = readMacFacts, statePath = defaultStatePath(), exec = run, log = console.warn }) {
   let obs = null;
   let iface = null;
   let mac = null;
@@ -88,7 +118,10 @@ function createRoomState({ obsVersion, statePath = defaultStatePath(), exec = ru
 
   function start() {
     const safe = (fn) => () => { fn().catch((e) => log(`[es-mini-agent] room state: ${e && e.message}`)); };
-    for (const [fn, every] of [[sampleObs, OBS_EVERY_MS], [sampleIface, IFACE_EVERY_MS]]) {
+    const samplers = [[sampleObs, OBS_EVERY_MS], [sampleIface, IFACE_EVERY_MS]];
+    // The sound speed guard runs on the same timers (audio-rate.js).
+    if (soundCheck) samplers.push([async () => { await soundCheck(); }, OBS_EVERY_MS]);
+    for (const [fn, every] of samplers) {
       // Not at once: at boot OBS is still starting, and the first poll stays as it was.
       setTimeout(safe(fn), FIRST_SAMPLE_MS).unref();
       setInterval(safe(fn), every).unref();
@@ -101,8 +134,9 @@ function createRoomState({ obsVersion, statePath = defaultStatePath(), exec = ru
     sampleIface,
     obs: () => obs,
     iface: () => iface,
+    macFacts: () => macFacts().catch(() => null),
     diag: () => ({ obs, iface: iface && { ...iface, rate_mismatch: mismatch() } }),
   };
 }
 
-module.exports = { createRoomState, parseAudioDevices, readLauncherState };
+module.exports = { createRoomState, parseAudioDevices, readLauncherState, readMacFacts };
