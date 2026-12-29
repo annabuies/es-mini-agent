@@ -57,8 +57,9 @@ case "$mode" in
   already) printf 'ALREADY INSTALLED: nothing changed\\n===== ES MINI INSTALL REPORT =====\\nresult: ALREADY INSTALLED (no change)\\n'; exit 0 ;;
   dry)     printf '\\nDRY RUN: nothing was written or restarted.\\n'; exit 0 ;;
   rollback) printf 'ROLLED BACK\\n===== ES MINI ROLLBACK REPORT =====\\nresult: ROLLED BACK\\n'; exit 0 ;;
-  reportfile) printf '===== ES MINI INSTALL REPORT =====\\nresult: SUCCESS\\nagent: 2026.12.1 -> 2026.12.2\\nbackup: /tmp/b k\\nwarnings: none\\nrollback: /bin/bash /tmp/b/install.sh --rollback /tmp/b\\n==================================\\n' > "$ES_MINI_REPORT_OUT"; echo 'installer working'; exit 0 ;;
+  reportfile) printf '===== ES MINI INSTALL REPORT =====\\nresult: SUCCESS\\nagent: 2026.12.1 -> 2026.12.2\\nbackup: /tmp/b k\\nobs boot cleanup: on\\nreopen lists: missing (needs Full Disk Access)\\nwarnings: none\\nrollback: /bin/bash /tmp/b/install.sh --rollback /tmp/b\\n==================================\\n' > "$ES_MINI_REPORT_OUT"; echo 'installer working'; exit 0 ;;
   alreadyfile) printf '===== ES MINI INSTALL REPORT =====\\nresult: ALREADY INSTALLED (no change)\\nagent: 2026.12.2  commit: abc\\n' > "$ES_MINI_REPORT_OUT"; echo 'ALREADY INSTALLED: nothing changed'; exit 0 ;;
+  rollbackfile) printf '===== ES MINI ROLLBACK REPORT =====\\nresult: ROLLED BACK\\nagent: 2026.12.1\\nfolder: /tmp/a\\nrestored from: /tmp/b k\\n' > "$ES_MINI_REPORT_OUT"; echo 'ROLLED BACK'; exit 0 ;;
   stopped) printf '[error] the agent is RECORDING\\n\\nSTOPPED: nothing was changed by this step.\\n' >&2; exit 1 ;;
   rolledback) printf '[error] readback FAILED: x\\n\\nFAILURE, ROLLED BACK: x\\n' >&2; exit 1 ;;
   freshfail) printf '\\nFAILURE: fresh install did not read back (x).\\n' >&2; exit 1 ;;

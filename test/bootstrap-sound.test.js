@@ -60,6 +60,17 @@ test('a run that changed nothing still says the version and that there is nothin
   assert.match(block(r.out), /^rollback: none from this run$/m);
 });
 
+test('H7: the one block keeps the reopen list, boot cleanup and the version a rollback restored', SKIP, (t) => {
+  const done = block(mini(t).run(['--no-relay']).out);
+  assert.match(done, /^obs boot cleanup: on$/m);
+  assert.match(done, /^reopen lists: missing \(needs Full Disk Access\)$/m);
+  const r = mini(t, 'rollbackfile').run(['--rollback', '--no-relay']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(block(r.out), /^agent: ROLLED BACK$/m);
+  assert.match(block(r.out), /^agent version: 2026\.12\.1$/m);
+  assert.match(block(r.out), /^restored from: \/tmp\/b k$/m);
+});
+
 test('the line sets the sound speed with the installed agent', SKIP, (t) => {
   const sb = mini(t);
   const stub = stubOsascript(sb.root, { rate: 96000 });

@@ -1154,7 +1154,7 @@ EOF
   printf '%s\n' "$SUMMARY"
   # From install.sh's own report: the versions, the backups, its warnings and the way back.
   local INSTALL_LINES
-  INSTALL_LINES="$(grep -E '^(agent: .*( -> |  commit: )|backup: |old runtime backup: |OBS settings backup: |restored from: |warnings: |rollback: )' "$INSTALL_REPORT" | sed 's/^agent: /agent version: /' || true)"
+  INSTALL_LINES="$(grep -E '^(agent: |backup: |old runtime backup: |OBS settings backup: |obs boot cleanup: |reopen lists: |restored from: |warnings: |rollback: )' "$INSTALL_REPORT" | sed 's/^agent: /agent version: /' || true)"
   case "$INSTALL_LINES" in
     *"rollback: "*) ;;
     *) INSTALL_LINES="${INSTALL_LINES:+$INSTALL_LINES
