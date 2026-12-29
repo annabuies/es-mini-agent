@@ -15,7 +15,7 @@ Nothing here is proven on a real Mini yet.
 
 ## Sound speed (`audio-rate.js`)
 
-On bench-1 the interface came back at 96000 Hz after a power cut with Loopback at 48000 Hz, minutes after it had been set to 48000 by hand (29 Dec 2026). So the agent does not set it once. It reads both rates every 10 s for the first 3 minutes, then about every minute (so also after the interface reappears), when a preview starts, and when the install line runs. Only the Audient interface is ever written.
+On bench-1 the interface came back at 96000 Hz after a power cut with Loopback at 48000 Hz, minutes after it had been set to 48000 by hand (29 Dec 2026). So the agent does not set it once. It reads both rates every 10 s for the first 3 minutes, then about every minute (so also after the interface reappears), when a preview starts, and when the install line runs (with the agent running, the line leaves the change to the agent and waits for it, up to 65 s). Only the Audient interface is ever written.
 
 The `diag` op answers `audio_rate.state`. The heartbeat adds `iface.fix` only while something is wrong (`waiting`, `stuck`, `unsupported`), and `iface.set_at` once the agent has changed it back.
 
@@ -23,11 +23,11 @@ The `diag` op answers `audio_rate.state`. The heartbeat adds `iface.fix` only wh
 | --- | --- |
 | `ok` | The interface is at 48000 Hz |
 | `set` | The agent changed it back; `iface.set_at` says when |
-| `waiting` | It differs, but a take is on, or OBS is up and did not say whether it records |
+| `waiting` | It differs, but a take is on, or OBS runs and could not be asked whether it records (not reachable, wrong password, or master recording off and no take stopped since the agent started) |
 | `stuck` | Something keeps putting it back. The agent stops after 6 changes in an hour |
 | `unsupported`, `no_interface`, `unreadable` | It cannot be set to 48000, is not connected, or macOS did not answer |
 
-A Start does not wait for this: a change that is still on its way is stopped. `AUDIO_RATE_FIX=0` in the agent's environment switches it off. Not proven on hardware: that macOS lets the agent change the rate under launchd, and whether OBS has to reopen its inputs afterwards.
+A Start does not wait for this: a change that is still on its way is stopped. A take that starts while the speed is changing carries `sound_switching` in its `audio_health` (plus `sound_not_48000` if it did not come back), and the start reply says `mics_switching_speed`. `AUDIO_RATE_FIX=0` in the agent's environment switches it off. Not proven on hardware: that macOS lets the agent change the rate under launchd, and whether OBS has to reopen its inputs afterwards.
 
 ## Restart the sound from far away
 
